@@ -5,8 +5,12 @@ export type AuctionStatus = 'upcoming' | 'live' | 'ended'
 
 export const HOUR_MS = 60 * 60 * 1000
 export const AUCTION_DURATION_MS = 72 * HOUR_MS
-/** The latest auction_start in the data is shifted to land this far after "now". */
-export const LATEST_START_LEAD_MS = 24 * HOUR_MS
+/**
+ * The latest auction_start in the data is shifted to land this far after "now". The data starts
+ * on the hour, so the extra 30 minutes keeps every start and end at least 30 minutes away from
+ * the moment the anchor is created.
+ */
+export const LATEST_START_LEAD_MS = 24.5 * HOUR_MS
 /** A stored anchor older than this is recomputed, so a returning visitor sees a fresh mix of lots. */
 export const ANCHOR_TTL_MS = 24 * HOUR_MS
 
@@ -29,7 +33,7 @@ export function parseAuctionStart(value: string): number {
   return ms
 }
 
-/** Offset that moves the latest start to now + 24h. Returns 0 for an empty list. */
+/** Offset that moves the latest start to now + LATEST_START_LEAD_MS. Returns 0 for an empty list. */
 export function computeOffsetMs(vehicles: readonly Pick<Vehicle, 'auction_start'>[], nowMs: number): number {
   if (vehicles.length === 0) return 0
   const latestStart = Math.max(...vehicles.map((v) => parseAuctionStart(v.auction_start)))

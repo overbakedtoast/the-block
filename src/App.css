@@ -1,0 +1,31 @@
+.site-header {
+  background: var(--color-grey-900);
+  color: var(--color-grey-0);
+}
+
+.site-header__inner {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  max-width: var(--max-width);
+  min-height: var(--header-height);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4);
+}
+
+.site-header__brand {
+  color: inherit;
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+.site-header__brand:focus-visible {
+  outline-color: var(--color-grey-0);
+}
+
+.site-header__tagline {
+  font-size: var(--font-size-sm);
+  color: var(--color-grey-200);
+}

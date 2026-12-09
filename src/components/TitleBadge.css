@@ -1,0 +1,18 @@
+.title-badge {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  border: 1px solid currentColor;
+}
+
+.title-badge::before {
+  content: '!';
+  display: inline-grid;
+  place-items: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: var(--color-warning);
+  color: var(--color-warning-soft);
+  font-size: 0.625rem;
+  line-height: 1;
+}

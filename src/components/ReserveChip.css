@@ -1,0 +1,14 @@
+.reserve-chip--met {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.reserve-chip--not_met {
+  background: var(--color-grey-100);
+  color: var(--color-grey-800);
+}
+
+.reserve-chip--none {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}

@@ -1,0 +1,14 @@
+.grade-badge--good {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.grade-badge--fair {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.grade-badge--poor {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}

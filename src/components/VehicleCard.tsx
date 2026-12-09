@@ -1,0 +1,73 @@
+import { memo } from 'react'
+import { Link } from 'react-router-dom'
+import { reserveStatus, type AuctionState } from '../lib/bidding'
+import { formatCAD, formatKm } from '../lib/format'
+import { displayPrice } from '../lib/inventory'
+import type { Vehicle } from '../types/vehicle'
+import GradeBadge from './GradeBadge'
+import ReserveChip from './ReserveChip'
+import StatusChip from './StatusChip'
+import TitleBadge from './TitleBadge'
+import './VehicleCard.css'
+
+interface VehicleCardProps {
+  vehicle: Vehicle
+  state: AuctionState
+  startsAt: number
+  endsAt: number
+  /** Current inventory query string, handed to the detail page so "Back" can restore the filters. */
+  from: string
+}
+
+/**
+ * The title link is stretched over the whole card, so the card is one click target with a short
+ * accessible name and no nested interactive elements. Memoized on stable props (the vehicle, its
+ * state object and fixed timestamps), so the 1s clock re-renders the status chip alone.
+ */
+function VehicleCard({ vehicle, state, startsAt, endsAt, from }: VehicleCardProps) {
+  const name = `${vehicle.year} ${vehicle.make} ${vehicle.model} ${vehicle.trim}`
+  const hasBids = state.current_bid !== null
+
+  return (
+    <article className="vehicle-card">
+      <img
+        className="vehicle-card__image"
+        src={vehicle.images[0]}
+        alt={name}
+        loading="lazy"
+        width={800}
+        height={600}
+      />
+      <div className="vehicle-card__body">
+        <StatusChip startsAt={startsAt} endsAt={endsAt} />
+        <h2 className="vehicle-card__title">
+          <Link className="vehicle-card__link" to={`/vehicles/${vehicle.id}`} state={{ from }}>
+            {name}
+          </Link>
+        </h2>
+        <p className="vehicle-card__meta">
+          Lot {vehicle.lot} · {formatKm(vehicle.odometer_km)}
+        </p>
+        <div className="vehicle-card__badges">
+          <GradeBadge grade={vehicle.condition_grade} />
+          <TitleBadge status={vehicle.title_status} />
+        </div>
+        <div className="vehicle-card__price">
+          <span className="vehicle-card__price-label">{hasBids ? 'Current bid' : 'Starting bid'}</span>
+          <span className="vehicle-card__price-amount">{formatCAD(displayPrice(state))}</span>
+          <span className="vehicle-card__bids">
+            {state.bid_count} {state.bid_count === 1 ? 'bid' : 'bids'}
+          </span>
+        </div>
+        <ReserveChip status={reserveStatus(state.current_bid, state.reserve_price)} />
+        <p className="vehicle-card__seller">
+          {vehicle.city}, {vehicle.province}
+          <br />
+          {vehicle.selling_dealership}
+        </p>
+      </div>
+    </article>
+  )
+}
+
+export default memo(VehicleCard)

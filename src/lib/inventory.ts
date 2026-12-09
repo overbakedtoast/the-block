@@ -1,0 +1,246 @@
+import { BODY_STYLES, TITLE_STATUSES, type BodyStyle, type TitleStatus, type Vehicle } from '../types/vehicle'
+import { getAuctionTiming, type AuctionStatus, type AuctionTiming } from './auctionTime'
+import type { AuctionState } from './bidding'
+import type { BidRecord } from './storage'
+
+export const AUCTION_STATUSES = ['live', 'upcoming', 'ended'] as const satisfies readonly AuctionStatus[]
+
+export const SORT_OPTIONS = [
+  { value: 'ending', label: 'Ending soonest' },
+  { value: 'year', label: 'Newest model year' },
+  { value: 'price_asc', label: 'Price: low to high' },
+  { value: 'price_desc', label: 'Price: high to low' },
+  { value: 'km', label: 'Lowest km' },
+  { value: 'grade', label: 'Best condition' },
+] as const
+
+export type SortKey = (typeof SORT_OPTIONS)[number]['value']
+
+/** The minimum condition grades the filter offers. */
+export const GRADE_OPTIONS: readonly number[] = [4.5, 4, 3, 2]
+
+export interface Filters {
+  q: string
+  body: BodyStyle[]
+  make: string[]
+  title: TitleStatus[]
+  province: string[]
+  status: AuctionStatus[]
+  minGrade: number | null
+  minPrice: number | null
+  maxPrice: number | null
+  buyNow: boolean
+  sort: SortKey
+}
+
+export const DEFAULT_FILTERS: Filters = {
+  q: '',
+  body: [],
+  make: [],
+  title: [],
+  province: [],
+  status: [],
+  minGrade: null,
+  minPrice: null,
+  maxPrice: null,
+  buyNow: false,
+  sort: 'ending',
+}
+
+/** One vehicle with everything the list needs to filter, sort and display it. */
+export interface InventoryRow {
+  vehicle: Vehicle
+  timing: AuctionTiming
+  state: AuctionState
+}
+
+// URL format: multi-value filters repeat their key (?body=SUV&body=truck), defaults are
+// omitted, and values the filter panel cannot show are ignored rather than rejected.
+
+function pickAllowed<T extends string>(values: string[], allowed: readonly T[]): T[] {
+  return [...new Set(values)].filter((value): value is T => (allowed as readonly string[]).includes(value))
+}
+
+/** Keeps values that name a facet (case-insensitive), spelled as the facet is. */
+function pickFacets(values: string[], facets: readonly string[]): string[] {
+  const byKey = new Map(facets.map((facet) => [facet.toLowerCase(), facet]))
+  const picked = values.map((value) => byKey.get(value.trim().toLowerCase()))
+  return [...new Set(picked.filter((facet): facet is string => facet !== undefined))]
+}
+
+function parseNumber(value: string | null, min: number, max: number): number | null {
+  if (value === null || value.trim() === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) && n >= min && n <= max ? n : null
+}
+
+/** A price typed or read from the URL: a non-negative safe number, or null when empty or invalid. */
+export function parsePrice(value: string | null): number | null {
+  return parseNumber(value, 0, Number.MAX_SAFE_INTEGER)
+}
+
+function parseGrade(value: string | null): number | null {
+  const grade = parseNumber(value, 0, 5)
+  return grade !== null && GRADE_OPTIONS.includes(grade) ? grade : null
+}
+
+export function parseFilters(params: URLSearchParams, facets: Facets): Filters {
+  const sort = params.get('sort')
+  return {
+    q: params.get('q') ?? '',
+    body: pickAllowed(params.getAll('body'), BODY_STYLES),
+    make: pickFacets(params.getAll('make'), facets.makes),
+    title: pickAllowed(params.getAll('title'), TITLE_STATUSES),
+    province: pickFacets(params.getAll('province'), facets.provinces),
+    status: pickAllowed(params.getAll('status'), AUCTION_STATUSES),
+    minGrade: parseGrade(params.get('minGrade')),
+    minPrice: parsePrice(params.get('minPrice')),
+    maxPrice: parsePrice(params.get('maxPrice')),
+    buyNow: params.get('buyNow') === '1',
+    sort: SORT_OPTIONS.some((o) => o.value === sort) ? (sort as SortKey) : DEFAULT_FILTERS.sort,
+  }
+}
+
+export function serializeFilters(filters: Filters): URLSearchParams {
+  const params = new URLSearchParams()
+  if (filters.q.trim() !== '') params.set('q', filters.q)
+  for (const key of ['body', 'make', 'title', 'province', 'status'] as const) {
+    for (const value of filters[key]) params.append(key, value)
+  }
+  for (const key of ['minGrade', 'minPrice', 'maxPrice'] as const) {
+    const value = filters[key]
+    if (value !== null) params.set(key, String(value))
+  }
+  if (filters.buyNow) params.set('buyNow', '1')
+  if (filters.sort !== DEFAULT_FILTERS.sort) params.set('sort', filters.sort)
+  return params
+}
+
+/** Number of panel filters in use (search and sort are not counted). */
+export function countActiveFilters(filters: Filters): number {
+  return (
+    filters.body.length +
+    filters.make.length +
+    filters.title.length +
+    filters.province.length +
+    filters.status.length +
+    (filters.minGrade !== null ? 1 : 0) +
+    (filters.minPrice !== null ? 1 : 0) +
+    (filters.maxPrice !== null ? 1 : 0) +
+    (filters.buyNow ? 1 : 0)
+  )
+}
+
+/** The vehicle's auction state with the buyer's own bids applied on top. */
+export function deriveAuctionState(vehicle: Vehicle, myBids: readonly BidRecord[]): AuctionState {
+  const mine = myBids.filter((bid) => bid.vehicleId === vehicle.id)
+  const amounts = mine.map((bid) => bid.amount)
+  if (vehicle.current_bid !== null) amounts.push(vehicle.current_bid)
+  return {
+    starting_bid: vehicle.starting_bid,
+    current_bid: amounts.length > 0 ? Math.max(...amounts) : null,
+    bid_count: vehicle.bid_count + mine.length,
+    reserve_price: vehicle.reserve_price,
+    buy_now_price: vehicle.buy_now_price,
+  }
+}
+
+/**
+ * Pairs each vehicle with its timing at nowMs and its precomputed state. Passing the states in
+ * keeps each state object the same across clock ticks, so memoized cards skip re-rendering.
+ */
+export function buildRows(
+  vehicles: readonly Vehicle[],
+  states: ReadonlyMap<string, AuctionState>,
+  offsetMs: number,
+  nowMs: number,
+): InventoryRow[] {
+  return vehicles.map((vehicle) => ({
+    vehicle,
+    timing: getAuctionTiming(vehicle, offsetMs, nowMs),
+    state: states.get(vehicle.id)!,
+  }))
+}
+
+/** The price shown on a card and used by the price filter and sorts. */
+export function displayPrice(state: AuctionState): number {
+  return state.current_bid ?? state.starting_bid
+}
+
+function searchText(vehicle: Vehicle): string {
+  const { make, model, trim, vin, lot, selling_dealership, city } = vehicle
+  return [make, model, trim, vin, lot, selling_dealership, city].join('\n').toLowerCase()
+}
+
+/** Every word of the query must appear in at least one searchable field (case-insensitive). */
+export function filterVehicles(rows: readonly InventoryRow[], filters: Filters): InventoryRow[] {
+  const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean)
+  const within = <T>(selected: readonly T[], value: T) => selected.length === 0 || selected.includes(value)
+
+  return rows.filter((row) => {
+    const { vehicle } = row
+    const price = displayPrice(row.state)
+    if (words.length > 0) {
+      const text = searchText(vehicle)
+      if (!words.every((word) => text.includes(word))) return false
+    }
+    return (
+      within(filters.body, vehicle.body_style) &&
+      within(filters.make, vehicle.make) &&
+      within(filters.title, vehicle.title_status) &&
+      within(filters.province, vehicle.province) &&
+      within(filters.status, row.timing.status) &&
+      (filters.minGrade === null || vehicle.condition_grade >= filters.minGrade) &&
+      (filters.minPrice === null || price >= filters.minPrice) &&
+      (filters.maxPrice === null || price <= filters.maxPrice) &&
+      (!filters.buyNow || vehicle.buy_now_price !== null)
+    )
+  })
+}
+
+const STATUS_RANK: Record<AuctionStatus, number> = { live: 0, upcoming: 1, ended: 2 }
+
+/**
+ * Ending soonest uses fixed timestamps, not the ticking time remaining: live lots by end time,
+ * then upcoming lots by start time, then ended lots most recently ended first.
+ */
+function compareEnding(a: InventoryRow, b: InventoryRow): number {
+  const rank = STATUS_RANK[a.timing.status] - STATUS_RANK[b.timing.status]
+  if (rank !== 0) return rank
+  switch (a.timing.status) {
+    case 'live':
+      return a.timing.endsAt - b.timing.endsAt
+    case 'upcoming':
+      return a.timing.startsAt - b.timing.startsAt
+    case 'ended':
+      return b.timing.endsAt - a.timing.endsAt
+  }
+}
+
+const COMPARATORS: Record<SortKey, (a: InventoryRow, b: InventoryRow) => number> = {
+  ending: compareEnding,
+  year: (a, b) => b.vehicle.year - a.vehicle.year,
+  price_asc: (a, b) => displayPrice(a.state) - displayPrice(b.state),
+  price_desc: (a, b) => displayPrice(b.state) - displayPrice(a.state),
+  km: (a, b) => a.vehicle.odometer_km - b.vehicle.odometer_km,
+  grade: (a, b) => b.vehicle.condition_grade - a.vehicle.condition_grade,
+}
+
+/** Returns a new array; ties fall back to lot number so the order is stable across renders. */
+export function sortVehicles(rows: readonly InventoryRow[], sort: SortKey): InventoryRow[] {
+  const compare = COMPARATORS[sort]
+  return [...rows].sort((a, b) => compare(a, b) || a.vehicle.lot.localeCompare(b.vehicle.lot))
+}
+
+export interface Facets {
+  makes: string[]
+  provinces: string[]
+}
+
+export function getFacets(vehicles: readonly Vehicle[]): Facets {
+  const distinct = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b))
+  return {
+    makes: distinct(vehicles.map((v) => v.make)),
+    provinces: distinct(vehicles.map((v) => v.province)),
+  }
+}

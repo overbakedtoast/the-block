@@ -64,11 +64,11 @@ describe('timezone independence', () => {
 })
 
 describe('computeOffsetMs', () => {
-  it('moves the latest start to 24h after now', () => {
+  it('moves the latest start to 24.5h after now', () => {
     const list = [{ auction_start: '2026-04-01T10:00:00' }, { auction_start: '2026-04-06T20:00:00' }]
     const offset = computeOffsetMs(list, NOW)
-    expect(normalizedStart(list[1], offset)).toBe(NOW + 24 * HOUR_MS)
-    expect(normalizedStart(list[0], offset)).toBe(NOW + 24 * HOUR_MS - (5 * 24 + 10) * HOUR_MS)
+    expect(normalizedStart(list[1], offset)).toBe(NOW + 24.5 * HOUR_MS)
+    expect(normalizedStart(list[0], offset)).toBe(NOW + 24.5 * HOUR_MS - (5 * 24 + 10) * HOUR_MS)
   })
 
   it('is 0 for an empty list', () => {
@@ -139,8 +139,16 @@ describe('real inventory at a fixed now', () => {
     expect(statuses).toEqual(new Set(['upcoming', 'live', 'ended']))
   })
 
-  it('puts the latest start exactly 24h from now', () => {
-    expect(Math.max(...timings.map((t) => t.startsAt))).toBe(NOW + 24 * HOUR_MS)
+  it('puts the latest start exactly 24.5h from now', () => {
+    expect(Math.max(...timings.map((t) => t.startsAt))).toBe(NOW + 24.5 * HOUR_MS)
+  })
+
+  it('has no auction starting or ending within 30 minutes of anchor creation', () => {
+    const margin = HOUR_MS / 2
+    for (const t of timings) {
+      expect(Math.abs(t.startsAt - NOW)).toBeGreaterThanOrEqual(margin)
+      expect(Math.abs(t.endsAt - NOW)).toBeGreaterThanOrEqual(margin)
+    }
   })
 })
 
