@@ -20,3 +20,8 @@
   background: var(--color-grey-100);
   color: var(--color-grey-600);
 }
+
+.status-chip--purchased {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}

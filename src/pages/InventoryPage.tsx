@@ -104,6 +104,7 @@ export default function InventoryPage() {
                     state={row.state}
                     startsAt={row.timing.startsAt}
                     endsAt={row.timing.endsAt}
+                    status={row.timing.status}
                     from={search}
                     standing={buyerStanding(row.vehicle, myBids, row.timing.status)}
                   />

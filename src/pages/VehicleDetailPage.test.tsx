@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, type InitialEntry } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { AUCTION_DURATION_MS, HOUR_MS, parseAuctionStart } from '../lib/auctionT
 import { hasBidRoom, incrementFor, minNextBid, quickBids } from '../lib/bidding'
 import { formatCAD, formatDateTime, formatKm, vehicleName } from '../lib/format'
 import { deriveAuctionState } from '../lib/inventory'
-import { addBid, clearBids, clearDemoData, getAllBids, setAnchor } from '../lib/storage'
+import { KEY_PREFIX, addBid, clearBids, clearDemoData, createMemoryStore, getAllBids, getAnchor, getDefaultStore, setAnchor } from '../lib/storage'
 import type { Vehicle } from '../types/vehicle'
 import InventoryPage from './InventoryPage'
 import VehicleDetailPage from './VehicleDetailPage'
@@ -320,6 +320,7 @@ describe('Bid panel', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
     expect(panel()).toHaveTextContent(`Current bid${formatCAD(amount)}`)
     expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count + 1))
     expect(screen.getByText("You're the high bidder")).toBeInTheDocument()
@@ -486,7 +487,9 @@ describe('Bid panel', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Confirm' }))
 
-    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save your bid, try again.")
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "Couldn't save your bid. Your browser storage may be full or unavailable.",
+    )
     expect(getAllBids()).toEqual([])
     expect(panel()).toHaveTextContent(`Current bid${formatCAD(vehicle.current_bid!)}`)
     expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count))
@@ -509,8 +512,16 @@ describe('Bid panel', () => {
     const buyNow = screen.getByRole('button', { name: 'Buy now' })
     await user.click(buyNow)
     const dialog = screen.getByRole('dialog', { name: 'Confirm Buy Now' })
-    expect(dialog).toHaveAccessibleDescription('Buy now for $33,000 CAD? This ends the auction for you.')
+    expect(dialog).toHaveAccessibleDescription(
+      `Buy ${vehicleName(vehicle)}, Lot D-0042 now for $33,000 CAD? This ends the auction for you.`,
+    )
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    // The Buy Now button is gone, so focus falls back to the panel instead of the page body.
+    expect(panel()).toHaveFocus()
+    expect(within(panel()).getByText('Purchased')).toBeInTheDocument()
+    expect(within(screen.getByRole('heading', { level: 1 }).closest('header')!).getByText('Purchased')).toBeInTheDocument()
+    expect(screen.queryByText(/Ends in/)).not.toBeInTheDocument()
 
     expect(screen.getByText('You bought this vehicle for $33,000', { ignore: '[role="status"]' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('You bought this vehicle for $33,000')
@@ -528,6 +539,7 @@ describe('Bid panel', () => {
 
     expect(within(panel()).getByText('Ended')).toBeInTheDocument()
     expect(panel()).toHaveTextContent('Final price$32,500')
+    expect(panel()).not.toHaveTextContent('Buy Now')
     expect(screen.queryByRole('button', { name: 'Buy now' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Quick bids' })).not.toBeInTheDocument()
@@ -539,6 +551,7 @@ describe('Bid panel', () => {
     renderDetail(`/vehicles/${vehicle.id}`)
 
     expect(panel()).toHaveTextContent(/Bidding opens in (2h 0m|1h 59m)/)
+    expect(panel()).toHaveTextContent(`Buy Now ${formatCAD(vehicle.buy_now_price!)} · available once bidding opens`)
     expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Buy now' })).not.toBeInTheDocument()
   })
@@ -596,5 +609,188 @@ describe('Bid panel', () => {
     await user.click(screen.getByRole('link', { name: 'Back to results' }))
 
     expect(within(screen.getByRole('article')).getByText('Your bid')).toBeInTheDocument()
+  })
+
+  it('moves focus to the panel when a bid uses up the bid room and removes the form', async () => {
+    const user = userEvent.setup()
+    const vehicle = pick(
+      (v) => v.buy_now_price !== null && hasBidRoom(v) && v.buy_now_price - 1 <= 3 * minNextBid(v),
+    )
+    const amount = vehicle.buy_now_price! - 1
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    await user.type(bidInput(), `${amount}{Enter}`)
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(getAllBids().map((bid) => bid.amount)).toEqual([amount])
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+    expect(panel()).toHaveFocus()
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('refuses on Confirm just after the end, before the clock has ticked', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    liveFor(vehicle, 5_000)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+    // Moves Date only; no interval fires, so the panel still shows the auction as live.
+    vi.setSystemTime(Date.now() + 5_500)
+    expect(within(panel()).getByText(/^Live · Ends in/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Bidding is only open while the auction is live.')
+    expect(getAllBids()).toEqual([])
+  })
+
+  it('refuses Buy Now on Confirm when the auction ends while the dialog is open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const user = userEvent.setup()
+    const vehicle = withBuyNowRoom
+    liveFor(vehicle, 5_000)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    await user.click(screen.getByRole('button', { name: 'Buy now' }))
+    act(() => {
+      vi.advanceTimersByTime(6_000)
+    })
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Buy Now is no longer available for this vehicle.')
+    expect(getAllBids()).toEqual([])
+    expect(screen.queryByText(/You bought this vehicle/)).not.toBeInTheDocument()
+    expect(panel()).toHaveFocus()
+  })
+
+  it('hides the form and quick bids after Buy Now on a lot that still had bid room', async () => {
+    const user = userEvent.setup()
+    const vehicle = withBuyNowRoom
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+    expect(bidInput()).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Quick bids' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Buy now' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByText(`You bought this vehicle for ${formatCAD(vehicle.buy_now_price!)}`, { ignore: '[role="status"]' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Quick bids' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Buy now' })).not.toBeInTheDocument()
+  })
+
+  describe('changes from another tab, seen on Confirm', () => {
+    it('refuses a bid when the vehicle was bought in another tab, and shows the purchase', async () => {
+      const user = userEvent.setup()
+      const vehicle = withBuyNowRoom
+      liveFor(vehicle)
+      renderDetail(`/vehicles/${vehicle.id}`)
+      await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+
+      const other = { vehicleId: vehicle.id, amount: vehicle.buy_now_price!, placedAt: new Date().toISOString(), kind: 'buy_now' as const }
+      addBid(other)
+      await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+      expect(screen.getByRole('alert')).toHaveTextContent('You bought this vehicle with Buy Now, so bidding is closed.')
+      expect(getAllBids()).toEqual([other])
+      expect(screen.getByText(`You bought this vehicle for ${formatCAD(vehicle.buy_now_price!)}`)).toBeInTheDocument()
+    })
+
+    it('refuses Buy Now when the vehicle was already bought in another tab', async () => {
+      const user = userEvent.setup()
+      const vehicle = withBuyNowRoom
+      liveFor(vehicle)
+      renderDetail(`/vehicles/${vehicle.id}`)
+      await user.click(screen.getByRole('button', { name: 'Buy now' }))
+
+      addBid({ vehicleId: vehicle.id, amount: vehicle.buy_now_price!, placedAt: new Date().toISOString(), kind: 'buy_now' })
+      await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+      expect(screen.getByRole('alert')).toHaveTextContent('You already bought this vehicle.')
+      expect(getAllBids()).toHaveLength(1)
+    })
+
+    it('refuses a bid that another tab has already topped, and shows the new minimum', async () => {
+      const user = userEvent.setup()
+      const vehicle = withReserveLeft
+      const [first, , third] = quickBids(vehicle)
+      liveFor(vehicle)
+      renderDetail(`/vehicles/${vehicle.id}`)
+      await user.click(screen.getByRole('button', { name: `Bid ${formatCAD(first)}` }))
+
+      addBid({ vehicleId: vehicle.id, amount: third, placedAt: new Date().toISOString() })
+      await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+      const next = minNextBid({ ...vehicle, current_bid: third })
+      expect(screen.getByRole('alert')).toHaveTextContent(`The minimum bid is ${formatCAD(next)}.`)
+      expect(getAllBids().map((bid) => bid.amount)).toEqual([third])
+      expect(panel()).toHaveTextContent(`Current bid${formatCAD(third)}`)
+    })
+
+    it('refuses when another tab reset the auction times', async () => {
+      const user = userEvent.setup()
+      const vehicle = withReserveLeft
+      liveFor(vehicle)
+      renderDetail(`/vehicles/${vehicle.id}`)
+      await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+
+      const anchor = getAnchor()!
+      setAnchor({ offsetMs: anchor.offsetMs + HOUR_MS, createdAt: Date.now() })
+      await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Auction times were reset in another tab. Reload the page to continue.',
+      )
+      expect(getAllBids()).toEqual([])
+    })
+  })
+
+  it('drops a stored record with an unreadable date and still renders the page', () => {
+    const vehicle = withReserveLeft
+    liveFor(vehicle)
+    localStorage.setItem(
+      `${KEY_PREFIX}bids`,
+      JSON.stringify([{ vehicleId: vehicle.id, amount: minNextBid(vehicle), placedAt: 'not a date' }]),
+    )
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Your bids' })).not.toBeInTheDocument()
+    expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count))
+  })
+
+  it('notes that bids last only for the session when storage is not persistent', () => {
+    liveFor(withReserveLeft)
+    getDefaultStore()
+    renderDetail(`/vehicles/${withReserveLeft.id}`)
+    expect(screen.queryByText('Bids are saved for this session only.')).not.toBeInTheDocument()
+    cleanup()
+
+    // isPersistent compares the default store with window.localStorage; a different object means fallback.
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(createMemoryStore() as Storage)
+    renderDetail(`/vehicles/${withReserveLeft.id}`)
+    expect(screen.getByText('Bids are saved for this session only.')).toBeInTheDocument()
+  })
+
+  it('marks the card "Purchased" in the inventory after Buy Now', () => {
+    const vehicle = withBuyNowRoom
+    liveFor(vehicle)
+    addBid({ vehicleId: vehicle.id, amount: vehicle.buy_now_price!, placedAt: new Date().toISOString(), kind: 'buy_now' })
+    render(
+      <MemoryRouter initialEntries={[`/?q=${vehicle.lot}`]} useTransitions={false}>
+        <AuctionClockProvider>
+          <Routes>
+            <Route path="/" element={<InventoryPage />} />
+          </Routes>
+        </AuctionClockProvider>
+      </MemoryRouter>,
+    )
+    const card = screen.getByRole('article')
+    expect(within(card).getByText('Purchased')).toBeInTheDocument()
+    expect(within(card).queryByText('Your bid')).not.toBeInTheDocument()
+    expect(card).toHaveTextContent(`Final price${formatCAD(vehicle.buy_now_price!)}`)
   })
 })

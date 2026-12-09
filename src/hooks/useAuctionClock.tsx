@@ -8,15 +8,30 @@ interface AuctionClock {
   offsetMs: number
   /** Current time in epoch ms, updated every second. */
   now: number
+  /** True when this page load replaced an expired anchor and cleared the buyer's earlier bids. */
+  bidsCleared: boolean
 }
 
 const AuctionClockContext = createContext<AuctionClock | null>(null)
 
 const TICK_MS = 1000
 
+/**
+ * Creation times of anchors that cleared bids when this page created them. Dev StrictMode runs the
+ * state initializer twice and keeps the second run, which only reuses the new anchor, so the flag is
+ * remembered by anchor rather than taken from that second result.
+ */
+const clearingAnchors = new Set<number>()
+
+function loadAnchor() {
+  const { anchor, cleared } = getOrCreateAnchor(getDefaultStore(), vehicles, Date.now())
+  if (cleared) clearingAnchors.add(anchor.createdAt)
+  return { offsetMs: anchor.offsetMs, bidsCleared: clearingAnchors.has(anchor.createdAt) }
+}
+
 export function AuctionClockProvider({ children }: { children: ReactNode }) {
   // Read (or create) the stored anchor once per page load.
-  const [offsetMs] = useState(() => getOrCreateAnchor(getDefaultStore(), vehicles, Date.now()).anchor.offsetMs)
+  const [{ offsetMs, bidsCleared }] = useState(loadAnchor)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -24,7 +39,7 @@ export function AuctionClockProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id)
   }, [])
 
-  return <AuctionClockContext.Provider value={{ offsetMs, now }}>{children}</AuctionClockContext.Provider>
+  return <AuctionClockContext.Provider value={{ offsetMs, now, bidsCleared }}>{children}</AuctionClockContext.Provider>
 }
 
 // Exported beside its provider on purpose; the hook and provider only make sense together.

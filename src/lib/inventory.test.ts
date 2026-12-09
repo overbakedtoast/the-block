@@ -176,8 +176,9 @@ describe('buyerStanding', () => {
     expect(buyerStanding(noReserve, [bid('other', 999_999)], 'ended')).toBe('none')
   })
 
-  it('is high_bidder while live when the buyer holds the current bid', () => {
+  it('is high_bidder while live when the buyer holds the current bid, and none while upcoming', () => {
     expect(buyerStanding(highReserve, [bid(highReserve.id, minNextBid(highReserve))], 'live')).toBe('high_bidder')
+    expect(buyerStanding(highReserve, [bid(highReserve.id, minNextBid(highReserve))], 'upcoming')).toBe('none')
   })
 
   it('is won once ended with no reserve, or with the reserve met', () => {

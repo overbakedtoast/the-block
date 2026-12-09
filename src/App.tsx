@@ -1,9 +1,25 @@
+import { useState } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import { AuctionClockProvider } from './hooks/useAuctionClock'
+import { AuctionClockProvider, useAuctionClock } from './hooks/useAuctionClock'
 import InventoryPage from './pages/InventoryPage'
 import NotFound from './pages/NotFound'
 import VehicleDetailPage from './pages/VehicleDetailPage'
 import './App.css'
+
+/** Shown once per page load when renewing the 24-hour time anchor cleared the buyer's bids. */
+function RestartNotice() {
+  const { bidsCleared } = useAuctionClock()
+  const [dismissed, setDismissed] = useState(false)
+  if (!bidsCleared || dismissed) return null
+  return (
+    <div className="restart-notice" role="status">
+      <p className="restart-notice__text">Auctions restarted; your earlier bids and purchases were cleared.</p>
+      <button type="button" className="button restart-notice__dismiss" onClick={() => setDismissed(true)}>
+        Dismiss
+      </button>
+    </div>
+  )
+}
 
 export default function App() {
   return (
@@ -19,6 +35,7 @@ export default function App() {
             <span className="site-header__tagline">Dealer vehicle auctions</span>
           </div>
         </header>
+        <RestartNotice />
         <Routes>
           <Route path="/" element={<InventoryPage />} />
           <Route path="/vehicles/:id" element={<VehicleDetailPage />} />

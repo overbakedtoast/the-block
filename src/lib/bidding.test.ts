@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { getVehicleById, vehicles } from '../data/vehicles'
 import { computeOffsetMs, getAuctionTiming, type AuctionStatus } from './auctionTime'
 import {
-  applyBid,
   canBuyNow,
   hasBidRoom,
   incrementFor,
   minNextBid,
   parseBidInput,
+  priceLabel,
   quickBids,
   reserveStatus,
   validateBid,
+  validateBuyNow,
   type AuctionState,
   type BidContext,
 } from './bidding'
@@ -190,15 +191,6 @@ describe('real inventory', () => {
   })
 })
 
-describe('applyBid', () => {
-  it('returns a new state with the bid as current and one more bid, leaving the input untouched', () => {
-    const before = state({ current_bid: 10_000, bid_count: 2 })
-    const after = applyBid(before, 10_250)
-    expect(after).toEqual({ ...before, current_bid: 10_250, bid_count: 3 })
-    expect(before).toEqual(state({ current_bid: 10_000, bid_count: 2 }))
-  })
-})
-
 describe('parseBidInput', () => {
   it.each([
     ['21500', 21_500],
@@ -253,5 +245,32 @@ describe('after a Buy Now purchase', () => {
     expect(canBuyNow(bought, 'live')).toBe(false)
     expect(canBuyNow({ ...bought, current_bid: 15_000 }, 'live')).toBe(false)
     expect(canBuyNow({ ...bought, current_bid: 15_000, purchased: false }, 'live')).toBe(true)
+  })
+})
+
+describe('validateBuyNow', () => {
+  const s = state({ current_bid: 15_000, bid_count: 2, buy_now_price: 20_000 })
+
+  it('accepts while canBuyNow holds', () => {
+    expect(validateBuyNow(s, 'live')).toEqual({ ok: true })
+  })
+
+  it('refuses once purchased, once not live, or once bids reach Buy Now', () => {
+    expect(validateBuyNow({ ...s, purchased: true }, 'live')).toMatchObject({ ok: false, code: 'NOT_LIVE' })
+    expect(validateBuyNow(s, 'ended')).toMatchObject({ ok: false, code: 'BUY_NOW_UNAVAILABLE' })
+    expect(validateBuyNow({ ...s, current_bid: 20_000 }, 'live')).toMatchObject({ ok: false, code: 'BUY_NOW_UNAVAILABLE' })
+  })
+})
+
+describe('priceLabel', () => {
+  it('is Starting bid without bids, whatever the status', () => {
+    for (const status of ['upcoming', 'live', 'ended'] as const) expect(priceLabel(state(), status)).toBe('Starting bid')
+  })
+
+  it('is Current bid while bids are open and Final price once ended or purchased', () => {
+    const bid = state({ current_bid: 12_000, bid_count: 1 })
+    expect(priceLabel(bid, 'live')).toBe('Current bid')
+    expect(priceLabel(bid, 'ended')).toBe('Final price')
+    expect(priceLabel({ ...bid, purchased: true }, 'live')).toBe('Final price')
   })
 })

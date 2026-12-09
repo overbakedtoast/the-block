@@ -4,6 +4,7 @@ import {
   ANCHOR_TTL_MS,
   AUCTION_DURATION_MS,
   HOUR_MS,
+  anchorMoved,
   auctionStatus,
   computeOffsetMs,
   getAuctionTiming,
@@ -184,6 +185,16 @@ describe('getOrCreateAnchor', () => {
     expect(getAllBids(store)).toEqual([])
   })
 
+  it('reports cleared only when a renewal removed existing bids', () => {
+    const store = createMemoryStore()
+    expect(getOrCreateAnchor(store, list, NOW).cleared).toBe(false)
+    addBid(bid, store)
+    expect(getOrCreateAnchor(store, list, NOW + 1).cleared).toBe(false)
+    expect(getOrCreateAnchor(store, list, NOW + ANCHOR_TTL_MS).cleared).toBe(true)
+    expect(getAllBids(store)).toEqual([])
+    expect(getOrCreateAnchor(store, list, NOW + 2 * ANCHOR_TTL_MS).cleared).toBe(false)
+  })
+
   it('recomputes an anchor created in the future (clock change)', () => {
     const store = createMemoryStore()
     setAnchor({ offsetMs: 123, createdAt: NOW + HOUR_MS }, store)
@@ -206,5 +217,13 @@ describe('getOrCreateAnchor', () => {
     const { anchor, saved } = getOrCreateAnchor(full, list, NOW)
     expect(saved).toBe(false)
     expect(anchor.createdAt).toBe(NOW)
+  })
+})
+
+describe('anchorMoved', () => {
+  it('is true only when a stored anchor has a different offset', () => {
+    expect(anchorMoved({ offsetMs: 5, createdAt: 1 }, 5)).toBe(false)
+    expect(anchorMoved({ offsetMs: 6, createdAt: 1 }, 5)).toBe(true)
+    expect(anchorMoved(null, 5)).toBe(false)
   })
 })

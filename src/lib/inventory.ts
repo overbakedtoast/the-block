@@ -164,8 +164,9 @@ export function buyerStanding(vehicle: Vehicle, myBids: readonly BidRecord[], st
   const state = deriveAuctionState(vehicle, mine)
   // Only reachable through a stored record below the data's bid, which validateBid never accepts.
   if (Math.max(...mine.map((bid) => bid.amount)) !== state.current_bid) return 'none'
-  // Bids are only accepted while live, so 'upcoming' never holds a bid of the buyer's.
-  if (status !== 'ended') return 'high_bidder'
+  // Bids are only accepted while live; a bid on an upcoming lot can only be stale data, so it counts for nothing.
+  if (status === 'upcoming') return 'none'
+  if (status === 'live') return 'high_bidder'
   return reserveStatus(state.current_bid, state.reserve_price) === 'not_met' ? 'ended_reserve_not_met' : 'won'
 }
 

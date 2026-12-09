@@ -1,5 +1,5 @@
 import type { Vehicle } from '../types/vehicle'
-import { clearBids, getAnchor, setAnchor, type AuctionAnchor, type KeyValueStore } from './storage'
+import { clearBids, getAllBids, getAnchor, setAnchor, type AuctionAnchor, type KeyValueStore } from './storage'
 
 export type AuctionStatus = 'upcoming' | 'live' | 'ended'
 
@@ -67,6 +67,8 @@ export interface AnchorResult {
   anchor: AuctionAnchor
   /** False when a new anchor could not be persisted; the UI can warn that times may shift on reload. */
   saved: boolean
+  /** True when a new anchor replaced the old one and the buyer's existing bids were cleared with it. */
+  cleared: boolean
 }
 
 /**
@@ -81,10 +83,20 @@ export function getOrCreateAnchor(
   const stored = getAnchor(store)
   if (stored) {
     const age = nowMs - stored.createdAt
-    if (age >= 0 && age < ANCHOR_TTL_MS) return { anchor: stored, saved: true }
+    if (age >= 0 && age < ANCHOR_TTL_MS) return { anchor: stored, saved: true, cleared: false }
   }
   const anchor: AuctionAnchor = { offsetMs: computeOffsetMs(vehicles, nowMs), createdAt: nowMs }
+  const hadBids = getAllBids(store).length > 0
   // Never save a new anchor over bids that belong to the previous one.
-  const saved = clearBids(store) && setAnchor(anchor, store)
-  return { anchor, saved }
+  const bidsCleared = clearBids(store)
+  const saved = bidsCleared && setAnchor(anchor, store)
+  return { anchor, saved, cleared: hadBids && bidsCleared }
+}
+
+/**
+ * True when another tab has stored a different anchor than the one this page loaded, so this page's
+ * auction times are stale. A missing anchor is not treated as moved.
+ */
+export function anchorMoved(stored: AuctionAnchor | null, offsetMs: number): boolean {
+  return stored !== null && stored.offsetMs !== offsetMs
 }

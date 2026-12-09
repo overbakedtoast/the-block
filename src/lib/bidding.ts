@@ -1,7 +1,10 @@
 import type { AuctionStatus } from './auctionTime'
 import { formatCAD } from './format'
 
-/** The bid-relevant slice of a vehicle. A Vehicle satisfies it directly; later it also absorbs the buyer's stored bids. */
+/**
+ * The bid-relevant slice of a vehicle. deriveAuctionState (inventory.ts) builds it from a vehicle plus
+ * the buyer's stored bids; a Vehicle also satisfies it directly, as a lot the buyer has not bought.
+ */
 export interface AuctionState {
   starting_bid: number
   current_bid: number | null
@@ -20,6 +23,7 @@ export type BidErrorCode =
   | 'BELOW_MINIMUM'
   | 'AT_OR_ABOVE_BUY_NOW'
   | 'ABOVE_CEILING'
+  | 'BUY_NOW_UNAVAILABLE'
 
 export type BidValidation = { ok: true } | { ok: false; code: BidErrorCode; message: string }
 
@@ -116,7 +120,15 @@ export function canBuyNow(state: AuctionState, status: AuctionStatus): boolean {
   )
 }
 
-/** The state after the buyer's accepted bid. Does not validate; call validateBid first. */
-export function applyBid(state: AuctionState, amount: number): AuctionState {
-  return { ...state, current_bid: amount, bid_count: state.bid_count + 1 }
+/** Checks a Buy Now at confirm time; it may have lapsed since the button was shown. */
+export function validateBuyNow(state: AuctionState, status: AuctionStatus): BidValidation {
+  if (state.purchased) return fail('NOT_LIVE', 'You already bought this vehicle.')
+  if (!canBuyNow(state, status)) return fail('BUY_NOW_UNAVAILABLE', 'Buy Now is no longer available for this vehicle.')
+  return { ok: true }
+}
+
+/** The label above the price on a card and in the bid panel. */
+export function priceLabel(state: AuctionState, status: AuctionStatus): string {
+  if (state.current_bid === null) return 'Starting bid'
+  return state.purchased || status === 'ended' ? 'Final price' : 'Current bid'
 }

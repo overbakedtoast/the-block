@@ -101,6 +101,7 @@ function isBidRecord(value: unknown): value is BidRecord {
     typeof vehicleId === 'string' &&
     Number.isFinite(amount) &&
     typeof placedAt === 'string' &&
+    Number.isFinite(Date.parse(placedAt)) &&
     (kind === undefined || kind === 'bid' || kind === 'buy_now')
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, type KeyboardEvent, type RefObject } from 'react'
 import './ConfirmDialog.css'
 
 interface ConfirmDialogProps {
@@ -7,25 +7,37 @@ interface ConfirmDialogProps {
   confirmLabel?: string
   onConfirm: () => void
   onCancel: () => void
+  /** Focused on close when the element that opened the dialog is no longer on the page. */
+  fallbackFocus?: RefObject<HTMLElement | null>
 }
 
 /**
  * A small modal (jsdom has no native <dialog> showModal). Focus moves to the dialog itself, so the
  * question is read first and no button is pressed by a stray Enter; Tab stays inside, Escape and
- * Cancel close it, and focus returns to whatever opened it when it unmounts.
+ * Cancel close it, and focus returns to whatever opened it when it unmounts (or to fallbackFocus
+ * when that element is gone, e.g. a Buy Now button hidden by the purchase).
  */
-export default function ConfirmDialog({ title, message, confirmLabel = 'Confirm', onConfirm, onCancel }: ConfirmDialogProps) {
+export default function ConfirmDialog({
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  onConfirm,
+  onCancel,
+  fallbackFocus,
+}: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const messageId = useId()
 
   useEffect(() => {
     const opener = document.activeElement
+    const fallback = fallbackFocus?.current
     dialogRef.current?.focus()
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+      else fallback?.focus()
     }
-  }, [])
+  }, [fallbackFocus])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {

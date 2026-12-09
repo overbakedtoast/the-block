@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import BidPanel from '../components/BidPanel'
 import ConditionSection from '../components/ConditionSection'
@@ -10,6 +10,8 @@ import { getVehicleById } from '../data/vehicles'
 import { useAuctionClock } from '../hooks/useAuctionClock'
 import { getAuctionTiming } from '../lib/auctionTime'
 import { vehicleName } from '../lib/format'
+import { deriveAuctionState } from '../lib/inventory'
+import { getAllBids } from '../lib/storage'
 import type { Vehicle } from '../types/vehicle'
 import NotFound from './NotFound'
 import './VehicleDetailPage.css'
@@ -38,14 +40,18 @@ function BackLink() {
 }
 
 /** Reads the clock itself, so only the chip, not the whole page, re-renders on each tick. */
-function HeaderStatus({ vehicle }: { vehicle: Vehicle }) {
+function HeaderStatus({ vehicle, purchased }: { vehicle: Vehicle; purchased: boolean }) {
   const { offsetMs, now } = useAuctionClock()
   const { startsAt, endsAt } = getAuctionTiming(vehicle, offsetMs, now)
-  return <StatusChip startsAt={startsAt} endsAt={endsAt} />
+  return <StatusChip startsAt={startsAt} endsAt={endsAt} purchased={purchased} />
 }
 
 function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
   const name = vehicleName(vehicle)
+  // The buyer's bids, re-read from storage by the bid panel after each write. Held here so the
+  // header chip can show a purchase too.
+  const [myBids, setMyBids] = useState(() => getAllBids())
+  const purchased = deriveAuctionState(vehicle, myBids).purchased === true
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -67,7 +73,7 @@ function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
         <div className="detail__top">
           <header className="detail__header">
             <h1 className="detail__title">{name}</h1>
-            <HeaderStatus vehicle={vehicle} />
+            <HeaderStatus vehicle={vehicle} purchased={purchased} />
             <p className="detail__meta">
               Lot {vehicle.lot} · VIN <span className="detail__vin">{vehicle.vin}</span> · {vehicle.city},{' '}
               {vehicle.province}
@@ -76,7 +82,7 @@ function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
           <Gallery images={vehicle.images} name={name} />
         </div>
         <div className="detail__summary">
-          <BidPanel vehicle={vehicle} />
+          <BidPanel vehicle={vehicle} myBids={myBids} onBidsChange={setMyBids} />
         </div>
         <div className="detail__rest">
           <SpecsTable vehicle={vehicle} />

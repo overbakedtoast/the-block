@@ -99,6 +99,12 @@ describe('bids', () => {
     expect(getAllBids(store)).toEqual([legacy, tagged, bought])
   })
 
+  it('drops a record whose placedAt is not a date', () => {
+    const store = createMemoryStore()
+    store.setItem(`${KEY_PREFIX}bids`, JSON.stringify([{ ...bid('a', 100), placedAt: 'yesterday' }, bid('a', 200)]))
+    expect(getAllBids(store)).toEqual([bid('a', 200)])
+  })
+
   it('keeps unrecognised entries when appending', () => {
     const store = createMemoryStore()
     const unknown = { vehicleId: 'a', amount: 100, note: 'from a newer version' }

@@ -1,19 +1,21 @@
-import { useId, useMemo, useState, type FormEvent } from 'react'
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useAuctionClock } from '../hooks/useAuctionClock'
-import { getAuctionTiming } from '../lib/auctionTime'
+import { anchorMoved, getAuctionTiming } from '../lib/auctionTime'
 import {
   canBuyNow,
   hasBidRoom,
   incrementFor,
   minNextBid,
   parseBidInput,
+  priceLabel,
   quickBids,
   reserveStatus,
   validateBid,
+  validateBuyNow,
 } from '../lib/bidding'
 import { formatCAD, formatCountdown, formatDateTime, vehicleName } from '../lib/format'
 import { buyerStanding, deriveAuctionState, displayPrice, type BuyerStanding } from '../lib/inventory'
-import { addBid, getAllBids, isPersistent, type BidKind } from '../lib/storage'
+import { addBid, getAllBids, getAnchor, isPersistent, type BidKind, type BidRecord } from '../lib/storage'
 import type { Vehicle } from '../types/vehicle'
 import ConfirmDialog from './ConfirmDialog'
 import ReserveChip from './ReserveChip'
@@ -25,39 +27,50 @@ interface Pending {
   amount: number
 }
 
+interface BidPanelProps {
+  vehicle: Vehicle
+  /** Every bid the buyer has stored, as last read from storage. */
+  myBids: BidRecord[]
+  /** Called with a fresh read of storage after every check or write. */
+  onBidsChange: (bids: BidRecord[]) => void
+}
+
 const STANDING_TEXT: Record<Exclude<BuyerStanding, 'none' | 'purchased'>, string> = {
   high_bidder: "You're the high bidder",
   won: 'You won this auction',
   ended_reserve_not_met: 'Auction ended. Reserve not met; the seller may contact you',
 }
 
+const SAVE_FAILED: Record<BidKind, string> = {
+  bid: "Couldn't save your bid. Your browser storage may be full or unavailable.",
+  buy_now: "Couldn't save your purchase. Your browser storage may be full or unavailable.",
+}
+
 /**
  * Bidding for one vehicle. Reads the clock itself, so only the panel, not the whole page, re-renders
- * on each tick. The buyer's bids are React state, re-read from storage after every write; the
- * rules (minimum, validation, Buy Now, standing) all come from src/lib.
+ * on each tick. The rules (minimum, validation, Buy Now, standing, labels) all come from src/lib.
  */
-export default function BidPanel({ vehicle }: { vehicle: Vehicle }) {
+export default function BidPanel({ vehicle, myBids, onBidsChange }: BidPanelProps) {
   const { offsetMs, now } = useAuctionClock()
   const { status, startsAt, endsAt } = getAuctionTiming(vehicle, offsetMs, now)
-  const [myBids, setMyBids] = useState(() => getAllBids())
   const [input, setInput] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  // Focus lands here when the dialog closes and the button that opened it is gone.
+  const panelRef = useRef<HTMLElement>(null)
   const inputId = useId()
   const errorId = useId()
 
   const state = useMemo(() => deriveAuctionState(vehicle, myBids), [vehicle, myBids])
   const history = useMemo(() => myBids.filter((bid) => bid.vehicleId === vehicle.id).reverse(), [vehicle.id, myBids])
   const standing = buyerStanding(vehicle, myBids, status)
-  const hasBids = state.current_bid !== null
   const min = minNextBid(state)
   const name = vehicleName(vehicle)
+  const buyNowPrice = state.buy_now_price
   const biddingOpen = status === 'live' && !state.purchased
   const buyNowOpen = canBuyNow(state, status)
-
-  const priceLabel = state.purchased || status === 'ended' ? (hasBids ? 'Final price' : 'Starting bid') : hasBids ? 'Current bid' : 'Starting bid'
 
   const open = (next: Pending) => {
     setActionError(null)
@@ -75,31 +88,40 @@ export default function BidPanel({ vehicle }: { vehicle: Vehicle }) {
     open({ kind: 'bid', amount })
   }
 
-  // Re-checks against this render's clock: the auction can end, or Buy Now lapse, while the dialog is open.
+  // Checks again at the moment of Confirm, against storage as it is now: the auction can end, Buy Now
+  // lapse, or another tab bid, buy or restart the auctions while the dialog is open.
   const onConfirm = () => {
     if (!pending) return
     setPending(null)
-    if (pending.kind === 'bid') {
-      const result = validateBid(pending.amount, { state, status })
-      if (!result.ok) {
-        setActionError(result.message)
-        return
-      }
-    } else if (!canBuyNow(state, status)) {
-      setActionError('Buy Now is no longer available for this vehicle.')
+    if (anchorMoved(getAnchor(), offsetMs)) {
+      setActionError('Auction times were reset in another tab. Reload the page to continue.')
+      return
+    }
+    // The one place a component reads the time directly: the clock's last tick can be up to 1s old.
+    const at = Date.now()
+    const freshStatus = getAuctionTiming(vehicle, offsetMs, at).status
+    const freshBids = getAllBids()
+    onBidsChange(freshBids)
+    const fresh = deriveAuctionState(vehicle, freshBids)
+    const result =
+      pending.kind === 'bid'
+        ? validateBid(pending.amount, { state: fresh, status: freshStatus })
+        : validateBuyNow(fresh, freshStatus)
+    if (!result.ok) {
+      setActionError(result.message)
       return
     }
     const saved = addBid({
       vehicleId: vehicle.id,
       amount: pending.amount,
-      placedAt: new Date(now).toISOString(),
+      placedAt: new Date(at).toISOString(),
       kind: pending.kind,
     })
     if (!saved) {
-      setActionError("Couldn't save your bid, try again.")
+      setActionError(SAVE_FAILED[pending.kind])
       return
     }
-    setMyBids(getAllBids())
+    onBidsChange(getAllBids())
     setInput('')
     setInputError(null)
     setAnnouncement(
@@ -110,14 +132,14 @@ export default function BidPanel({ vehicle }: { vehicle: Vehicle }) {
   }
 
   return (
-    <section className="bid-panel" aria-labelledby="auction-heading">
+    <section ref={panelRef} className="bid-panel" aria-labelledby="auction-heading" tabIndex={-1}>
       <h2 id="auction-heading" className="visually-hidden">
         Auction
       </h2>
-      <StatusChip startsAt={startsAt} endsAt={endsAt} />
+      <StatusChip startsAt={startsAt} endsAt={endsAt} purchased={state.purchased} />
 
       <div className="bid-panel__price">
-        <span className="bid-panel__label">{priceLabel}</span>
+        <span className="bid-panel__label">{priceLabel(state, status)}</span>
         <span className="bid-panel__amount">{formatCAD(displayPrice(state))}</span>
         <span className="bid-panel__bids">
           {state.bid_count} {state.bid_count === 1 ? 'bid' : 'bids'}
@@ -146,6 +168,9 @@ export default function BidPanel({ vehicle }: { vehicle: Vehicle }) {
       )}
 
       {status === 'upcoming' && <p className="bid-panel__note">Bidding opens in {formatCountdown(startsAt - now)}</p>}
+      {status === 'upcoming' && buyNowPrice !== null && (
+        <p className="bid-panel__note">Buy Now {formatCAD(buyNowPrice)} · available once bidding opens</p>
+      )}
 
       {biddingOpen &&
         (hasBidRoom(state) ? (
@@ -210,15 +235,15 @@ export default function BidPanel({ vehicle }: { vehicle: Vehicle }) {
           <p className="bid-panel__note">Bids have reached the Buy Now price, so Buy Now is the only way to win this vehicle.</p>
         ))}
 
-      {buyNowOpen && state.buy_now_price !== null && (
+      {buyNowOpen && buyNowPrice !== null && (
         <div className="bid-panel__buy-now">
           <p>
-            Buy Now <strong>{formatCAD(state.buy_now_price)}</strong>
+            Buy Now <strong>{formatCAD(buyNowPrice)}</strong>
           </p>
           <button
             type="button"
             className="button bid-panel__buy-now-button"
-            onClick={() => open({ kind: 'buy_now', amount: state.buy_now_price! })}
+            onClick={() => open({ kind: 'buy_now', amount: buyNowPrice })}
           >
             Buy now
           </button>
@@ -254,10 +279,11 @@ export default function BidPanel({ vehicle }: { vehicle: Vehicle }) {
           message={
             pending.kind === 'bid'
               ? `Place bid of ${formatCAD(pending.amount)} CAD on ${name}, Lot ${vehicle.lot}?`
-              : `Buy now for ${formatCAD(pending.amount)} CAD? This ends the auction for you.`
+              : `Buy ${name}, Lot ${vehicle.lot} now for ${formatCAD(pending.amount)} CAD? This ends the auction for you.`
           }
           onConfirm={onConfirm}
           onCancel={() => setPending(null)}
+          fallbackFocus={panelRef}
         />
       )}
     </section>

@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { Link } from 'react-router-dom'
-import { reserveStatus, type AuctionState } from '../lib/bidding'
+import type { AuctionStatus } from '../lib/auctionTime'
+import { priceLabel, reserveStatus, type AuctionState } from '../lib/bidding'
 import { formatCAD, formatKm, vehicleName } from '../lib/format'
 import { displayPrice, type BuyerStanding } from '../lib/inventory'
 import type { Vehicle } from '../types/vehicle'
@@ -15,6 +16,8 @@ interface VehicleCardProps {
   state: AuctionState
   startsAt: number
   endsAt: number
+  /** Time-based status; changes only when the auction starts or ends, so memoization still holds. */
+  status: AuctionStatus
   /** Current inventory query string, handed to the detail page so "Back" can restore the filters. */
   from: string
   standing: BuyerStanding
@@ -32,9 +35,8 @@ function standingLabel(standing: BuyerStanding): string | null {
  * state object, fixed timestamps and a standing that only changes with the status), so the 1s clock
  * re-renders the status chip alone.
  */
-function VehicleCard({ vehicle, state, startsAt, endsAt, from, standing }: VehicleCardProps) {
+function VehicleCard({ vehicle, state, startsAt, endsAt, status, from, standing }: VehicleCardProps) {
   const name = vehicleName(vehicle)
-  const hasBids = state.current_bid !== null
   const mine = standingLabel(standing)
 
   return (
@@ -65,7 +67,7 @@ function VehicleCard({ vehicle, state, startsAt, endsAt, from, standing }: Vehic
           <TitleBadge status={vehicle.title_status} />
         </div>
         <div className="vehicle-card__price">
-          <span className="vehicle-card__price-label">{hasBids ? 'Current bid' : 'Starting bid'}</span>
+          <span className="vehicle-card__price-label">{priceLabel(state, status)}</span>
           <span className="vehicle-card__price-amount">{formatCAD(displayPrice(state))}</span>
           <span className="vehicle-card__bids">
             {state.bid_count} {state.bid_count === 1 ? 'bid' : 'bids'}
