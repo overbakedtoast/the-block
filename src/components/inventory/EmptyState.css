@@ -15,3 +15,14 @@
   margin: 0 0 var(--space-4);
   color: var(--color-text-muted);
 }
+
+.empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.empty-state__actions .button {
+  min-height: 44px;
+}

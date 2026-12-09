@@ -3,6 +3,7 @@ import {
   AUCTION_STATUSES,
   GRADE_OPTIONS,
   countActiveFilters,
+  countStatusFilter,
   parsePrice,
   type Facets,
   type Filters,
@@ -98,7 +99,7 @@ export default function FilterPanel({ filters, facets, onChange, onClear }: Filt
         )}
       </div>
 
-      <FilterGroup title="Auction status" count={filters.status.length} defaultOpen>
+      <FilterGroup title="Auction status" count={countStatusFilter(filters.status)} defaultOpen>
         <CheckboxGroup
           legend="Auction status"
           options={AUCTION_STATUSES}

@@ -43,7 +43,8 @@ export const DEFAULT_FILTERS: Filters = {
   make: [],
   title: [],
   province: [],
-  status: [],
+  // Buyers come to bid on what is open now. An empty list means every status.
+  status: ['live'],
   minGrade: null,
   minPrice: null,
   maxPrice: null,
@@ -62,6 +63,21 @@ export interface InventoryRow {
 
 // URL format: multi-value filters repeat their key (?body=SUV&body=truck), defaults are
 // omitted, and values the filter panel cannot show are ignored rather than rejected.
+// Status defaults to Live, so "every status" needs its own value: ?status=all.
+
+/** The status URL value for "no status filter". */
+const STATUS_ALL_PARAM = 'all'
+
+function isDefaultStatus(status: readonly AuctionStatus[]): boolean {
+  const defaults = DEFAULT_FILTERS.status
+  return status.length === defaults.length && defaults.every((s) => status.includes(s))
+}
+
+/** Active filters in the status group: none at the default, 1 for every status, else one per status. */
+export function countStatusFilter(status: readonly AuctionStatus[]): number {
+  if (isDefaultStatus(status)) return 0
+  return status.length === 0 ? 1 : status.length
+}
 
 function pickAllowed<T extends string>(values: string[], allowed: readonly T[]): T[] {
   return [...new Set(values)].filter((value): value is T => (allowed as readonly string[]).includes(value))
@@ -101,6 +117,13 @@ function parsePerPage(value: string | null): PageSize {
   return perPage !== null && isPageSize(perPage) ? perPage : DEFAULT_PAGE_SIZE
 }
 
+/** "all" (with or without other values) means every status; nothing usable means the default. */
+function parseStatus(values: string[]): AuctionStatus[] {
+  if (values.includes(STATUS_ALL_PARAM)) return []
+  const status = pickAllowed(values, AUCTION_STATUSES)
+  return status.length > 0 ? status : [...DEFAULT_FILTERS.status]
+}
+
 export function parseFilters(params: URLSearchParams, facets: Facets): Filters {
   const sort = params.get('sort')
   return {
@@ -109,7 +132,7 @@ export function parseFilters(params: URLSearchParams, facets: Facets): Filters {
     make: pickFacets(params.getAll('make'), facets.makes),
     title: pickAllowed(params.getAll('title'), TITLE_STATUSES),
     province: pickFacets(params.getAll('province'), facets.provinces),
-    status: pickAllowed(params.getAll('status'), AUCTION_STATUSES),
+    status: parseStatus(params.getAll('status')),
     minGrade: parseGrade(params.get('minGrade')),
     minPrice: parsePrice(params.get('minPrice')),
     maxPrice: parsePrice(params.get('maxPrice')),
@@ -123,9 +146,11 @@ export function parseFilters(params: URLSearchParams, facets: Facets): Filters {
 export function serializeFilters(filters: Filters): URLSearchParams {
   const params = new URLSearchParams()
   if (filters.q.trim() !== '') params.set('q', filters.q)
-  for (const key of ['body', 'make', 'title', 'province', 'status'] as const) {
+  for (const key of ['body', 'make', 'title', 'province'] as const) {
     for (const value of filters[key]) params.append(key, value)
   }
+  if (filters.status.length === 0) params.set('status', STATUS_ALL_PARAM)
+  else if (!isDefaultStatus(filters.status)) for (const value of filters.status) params.append('status', value)
   for (const key of ['minGrade', 'minPrice', 'maxPrice'] as const) {
     const value = filters[key]
     if (value !== null) params.set(key, String(value))
@@ -137,14 +162,14 @@ export function serializeFilters(filters: Filters): URLSearchParams {
   return params
 }
 
-/** Number of panel filters in use (search, sort and paging are not counted). */
+/** Number of panel filters in use (search, sort, paging and the default Live status are not counted). */
 export function countActiveFilters(filters: Filters): number {
   return (
     filters.body.length +
     filters.make.length +
     filters.title.length +
     filters.province.length +
-    filters.status.length +
+    countStatusFilter(filters.status) +
     (filters.minGrade !== null ? 1 : 0) +
     (filters.minPrice !== null ? 1 : 0) +
     (filters.maxPrice !== null ? 1 : 0) +
@@ -242,6 +267,15 @@ export function filterVehicles(rows: readonly InventoryRow[], filters: Filters):
       (!filters.buyNow || vehicle.buy_now_price !== null)
     )
   })
+}
+
+/**
+ * How many matches the default Live status hides: the same filters over every status, less the
+ * matches shown now. 0 when the buyer has chosen statuses, since then nothing is hidden by default.
+ */
+export function countHiddenByDefaultStatus(rows: readonly InventoryRow[], filters: Filters): number {
+  if (!isDefaultStatus(filters.status)) return 0
+  return filterVehicles(rows, { ...filters, status: [] }).length - filterVehicles(rows, filters).length
 }
 
 const STATUS_RANK: Record<AuctionStatus, number> = { live: 0, upcoming: 1, ended: 2 }

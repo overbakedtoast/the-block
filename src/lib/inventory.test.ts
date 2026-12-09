@@ -8,6 +8,7 @@ import {
   buildRows,
   buyerStanding,
   countActiveFilters,
+  countHiddenByDefaultStatus,
   deriveAuctionState,
   displayPrice,
   filterVehicles,
@@ -26,7 +27,8 @@ const states = new Map(vehicles.map((v) => [v.id, deriveAuctionState(v, [])]))
 const rows = buildRows(vehicles, states, computeOffsetMs(vehicles, NOW), NOW)
 const facets = getFacets(vehicles)
 
-const withFilters = (patch: Partial<Filters>) => filterVehicles(rows, { ...DEFAULT_FILTERS, ...patch })
+// Every status, so each filter is tested over all 200 vehicles rather than the default Live ones.
+const withFilters = (patch: Partial<Filters>) => filterVehicles(rows, { ...DEFAULT_FILTERS, status: [], ...patch })
 const bid = (vehicleId: string, amount: number): BidRecord => ({ vehicleId, amount, placedAt: '2026-12-08T15:30:00.000Z' })
 
 describe('parseFilters / serializeFilters', () => {
@@ -103,6 +105,44 @@ describe('parseFilters / serializeFilters', () => {
   })
 })
 
+describe('status in the URL', () => {
+  const parse = (query: string) => parseFilters(new URLSearchParams(query), facets).status
+  const serialize = (status: Filters['status']) => serializeFilters({ ...DEFAULT_FILTERS, status }).toString()
+
+  it('defaults to Live and leaves it out of the URL', () => {
+    expect(DEFAULT_FILTERS.status).toEqual(['live'])
+    expect(parse('')).toEqual(['live'])
+    expect(serialize(['live'])).toBe('')
+  })
+
+  it('writes every status as status=all and reads it back as no status filter', () => {
+    expect(serialize([])).toBe('status=all')
+    expect(parse('status=all')).toEqual([])
+    expect(parse('status=all&status=ended')).toEqual([])
+  })
+
+  it('keeps explicit statuses as repeated keys, dropping unknown values', () => {
+    expect(serialize(['live', 'ended'])).toBe('status=live&status=ended')
+    expect(serialize(['upcoming'])).toBe('status=upcoming')
+    expect(parse('status=live&status=ended')).toEqual(['live', 'ended'])
+    expect(parse('status=upcoming&status=paused')).toEqual(['upcoming'])
+    expect(parse('status=live')).toEqual(['live'])
+  })
+
+  it('falls back to Live when every given status is unknown', () => {
+    expect(parse('status=paused')).toEqual(['live'])
+    expect(parse('status=&status=LIVE')).toEqual(['live'])
+  })
+
+  it.each([[['live']], [[]], [['live', 'ended']], [['upcoming']], [['ended', 'upcoming', 'live']]] as const)(
+    'round-trips %j',
+    (status) => {
+      const filters: Filters = { ...DEFAULT_FILTERS, status: [...status] }
+      expect(parseFilters(new URLSearchParams(serializeFilters(filters).toString()), facets)).toEqual(filters)
+    },
+  )
+})
+
 describe('parsePrice', () => {
   it.each([
     ['', null],
@@ -121,6 +161,14 @@ describe('countActiveFilters', () => {
   it('counts panel selections but not search or sort', () => {
     expect(countActiveFilters({ ...DEFAULT_FILTERS, q: 'ford', sort: 'km' })).toBe(0)
     expect(countActiveFilters({ ...DEFAULT_FILTERS, body: ['SUV', 'truck'], minPrice: 1, buyNow: true })).toBe(4)
+  })
+
+  it('counts the status group only when it differs from the default Live', () => {
+    expect(countActiveFilters(DEFAULT_FILTERS)).toBe(0)
+    expect(countActiveFilters({ ...DEFAULT_FILTERS, status: [] })).toBe(1)
+    expect(countActiveFilters({ ...DEFAULT_FILTERS, status: ['upcoming'] })).toBe(1)
+    expect(countActiveFilters({ ...DEFAULT_FILTERS, status: ['live', 'upcoming'] })).toBe(2)
+    expect(countActiveFilters({ ...DEFAULT_FILTERS, status: ['live', 'upcoming'], body: ['SUV'] })).toBe(3)
   })
 })
 
@@ -266,6 +314,14 @@ describe('filters over the real inventory', () => {
     expect(withFilters({ status: ['live', 'upcoming', 'ended'] })).toHaveLength(200)
   })
 
+  it('shows only live lots with the default filters, and every lot with no status filter', () => {
+    const live = filterVehicles(rows, DEFAULT_FILTERS)
+    expect(live.length).toBeGreaterThan(0)
+    expect(live.length).toBeLessThan(200)
+    expect(live).toEqual(rows.filter((r) => r.timing.status === 'live'))
+    expect(filterVehicles(rows, { ...DEFAULT_FILTERS, status: [] })).toHaveLength(200)
+  })
+
   it('includes both price bounds, using the displayed price', () => {
     const target = rows.find((r) => r.state.current_bid !== null)!
     const price = displayPrice(target.state)
@@ -299,6 +355,37 @@ describe('filters over the real inventory', () => {
     expect(withFilters({ buyNow: true })).toHaveLength(39)
     const province = vehicles[0].province
     expect(withFilters({ province: [province] })).toHaveLength(vehicles.filter((v) => v.province === province).length)
+  })
+})
+
+describe('countHiddenByDefaultStatus', () => {
+  // Lot A-0002 starts 147 hours before the latest start, so it has ended for the whole life of any anchor.
+  const ended = rows.find((r) => r.vehicle.lot === 'A-0002')!
+
+  it('counts a match the Live default hides', () => {
+    expect(ended.timing.status).toBe('ended')
+    expect(countHiddenByDefaultStatus(rows, { ...DEFAULT_FILTERS, q: ended.vehicle.vin })).toBe(1)
+  })
+
+  it('counts only the non-live matches when some matches are live', () => {
+    const q = 'ford'
+    const all = withFilters({ q })
+    const nonLive = all.filter((r) => r.timing.status !== 'live').length
+    expect(nonLive).toBeGreaterThan(0)
+    expect(nonLive).toBeLessThan(all.length)
+    expect(countHiddenByDefaultStatus(rows, { ...DEFAULT_FILTERS, q })).toBe(nonLive)
+  })
+
+  it('counts every non-live lot with the default filters', () => {
+    const live = rows.filter((r) => r.timing.status === 'live').length
+    expect(countHiddenByDefaultStatus(rows, DEFAULT_FILTERS)).toBe(200 - live)
+  })
+
+  it('is 0 when the buyer chose the statuses or nothing matches', () => {
+    const q = ended.vehicle.vin
+    expect(countHiddenByDefaultStatus(rows, { ...DEFAULT_FILTERS, q, status: [] })).toBe(0)
+    expect(countHiddenByDefaultStatus(rows, { ...DEFAULT_FILTERS, q, status: ['live', 'upcoming'] })).toBe(0)
+    expect(countHiddenByDefaultStatus(rows, { ...DEFAULT_FILTERS, q: 'zzzz-no-match' })).toBe(0)
   })
 })
 

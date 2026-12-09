@@ -4,8 +4,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { vehicles } from '../data/vehicles'
 import { AuctionClockProvider } from '../hooks/useAuctionClock'
+import { HOUR_MS, computeOffsetMs, getAuctionTiming } from '../lib/auctionTime'
 import { formatCAD, vehicleName } from '../lib/format'
-import { getFiltersHidden, setFiltersHidden } from '../lib/storage'
+import { clearDemoData, getAnchor, getFiltersHidden, setAnchor, setFiltersHidden } from '../lib/storage'
 import InventoryPage from './InventoryPage'
 import VehicleDetailPage from './VehicleDetailPage'
 
@@ -46,6 +47,13 @@ function renderInventory(initialEntries = ['/'], initialIndex = initialEntries.l
   )
 }
 
+/** Live lots under the stored time anchor right now; call after rendering, which creates the anchor. */
+function liveCount() {
+  const { offsetMs } = getAnchor()!
+  const now = Date.now()
+  return vehicles.filter((v) => getAuctionTiming(v, offsetMs, now).status === 'live').length
+}
+
 const searchable = (v: (typeof vehicles)[number]) =>
   [v.make, v.model, v.trim, v.vin, v.lot, v.selling_dealership, v.city].join(' ').toLowerCase()
 
@@ -56,7 +64,7 @@ afterEach(() => {
 describe('InventoryPage', () => {
   it('narrows the results as the buyer types and mirrors the search in the URL', async () => {
     const user = userEvent.setup()
-    renderInventory()
+    renderInventory(['/?status=all'])
     expect(screen.getByText('200 vehicles')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Search vehicles'), 'ford')
@@ -68,7 +76,7 @@ describe('InventoryPage', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('?q=ford')
   })
 
-  it('shows the empty state for a query with no matches, and Clear filters restores all 200', async () => {
+  it('shows the empty state for a query with no matches, and Clear filters goes back to Live', async () => {
     const user = userEvent.setup()
     renderInventory(['/?q=zzzz-no-match&body=SUV'])
 
@@ -77,9 +85,56 @@ describe('InventoryPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }))
 
-    expect(screen.getByText('200 vehicles')).toBeInTheDocument()
+    expect(screen.getByText(`${liveCount()} vehicles`)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Live' })).toBeChecked()
     expect(screen.getByLabelText('Search vehicles')).toHaveValue('')
     expect(screen.getByTestId('location')).toHaveTextContent(/^$/)
+  })
+
+  it('offers no "Search all auctions" when nothing matches in any status', () => {
+    renderInventory(['/?q=zzzz-no-match'])
+    expect(screen.getByRole('heading', { name: 'No vehicles match your search' })).toBeInTheDocument()
+    expect(screen.getByText('Try different keywords or remove some filters.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Search all auctions' })).not.toBeInTheDocument()
+  })
+
+  it('says when the Live default hides a match, and "Search all auctions" keeps the search', async () => {
+    const user = userEvent.setup()
+    // Lot A-0002 ended 50.5 hours before any anchor is created, so it is never live.
+    const ended = vehicles.find((v) => v.lot === 'A-0002')!
+    expect(ended.vin).toBe('D9V7RWMW31KR4Z96R')
+    renderInventory([`/?q=${ended.vin}&sort=km`])
+
+    expect(screen.getByText('0 vehicles')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'No live auctions match your search' })).toBeInTheDocument()
+    expect(screen.getByText('1 vehicle matches in an upcoming or ended auction.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Search all auctions' }))
+
+    expect(screen.getByTestId('location').textContent).toBe(`?q=${ended.vin}&status=all&sort=km`)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByLabelText('Search vehicles')).toHaveValue(ended.vin)
+    expect(screen.getByText('1 vehicle').parentElement).toHaveFocus()
+  })
+
+  it('says no auctions are live when none are, without a Clear filters that would change nothing', () => {
+    const previous = getAnchor()
+    const now = Date.now()
+    // Every auction ended long before this anchor.
+    setAnchor({ offsetMs: computeOffsetMs(vehicles, now) - 200 * HOUR_MS, createdAt: now })
+    try {
+      renderInventory()
+      expect(screen.getByRole('heading', { name: 'No live auctions right now' })).toBeInTheDocument()
+      expect(screen.getByText('200 vehicles are in upcoming or ended auctions.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Search all auctions' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
+    } finally {
+      cleanup()
+      if (previous) setAnchor(previous)
+      else clearDemoData()
+    }
   })
 
   it("keeps the sort when the empty state's Clear filters resets everything else", async () => {
@@ -104,16 +159,16 @@ describe('InventoryPage', () => {
 
   it('mirrors a ticked body style and a new sort in the URL', async () => {
     const user = userEvent.setup()
-    renderInventory()
+    renderInventory(['/?status=all'])
 
     await user.click(screen.getByRole('button', { name: 'Body style' }))
     await user.click(screen.getByRole('checkbox', { name: 'SUV' }))
-    expect(screen.getByTestId('location').textContent).toBe('?body=SUV')
+    expect(screen.getByTestId('location').textContent).toBe('?body=SUV&status=all')
     const suvs = vehicles.filter((v) => v.body_style === 'SUV').length
     expect(screen.getByText(`${suvs} vehicles`)).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('Sort by'), 'km')
-    expect(screen.getByTestId('location').textContent).toBe('?body=SUV&sort=km')
+    expect(screen.getByTestId('location').textContent).toBe('?body=SUV&status=all&sort=km')
   })
 
   it('flips aria-expanded on the Filters toggle', async () => {
@@ -140,7 +195,7 @@ describe('InventoryPage', () => {
 
   it('closes the filter panel from "Show N results" and moves focus to the result count', async () => {
     const user = userEvent.setup()
-    renderInventory()
+    renderInventory(['/?status=all'])
     const toggle = screen.getByRole('button', { name: /^Filters/ })
     await user.click(toggle)
     const panel = screen.getByRole('complementary', { name: 'Filters' })
@@ -167,7 +222,7 @@ describe('InventoryPage', () => {
 
   it('says "result" for a single match', async () => {
     const user = userEvent.setup()
-    renderInventory([`/?q=${vehicles[0].vin}`])
+    renderInventory([`/?q=${vehicles[0].vin}&status=all`])
     await user.click(screen.getByRole('button', { name: /^Filters/ }))
     expect(screen.getByRole('button', { name: 'Show 1 result' })).toBeInTheDocument()
     expect(screen.getByText('1 vehicle')).toHaveAttribute('aria-live', 'polite')
@@ -269,11 +324,66 @@ describe('InventoryPage', () => {
     expect(screen.queryByLabelText('Search vehicles')).not.toBeInTheDocument()
   })
 
+  it('opens on live lots only, with Live ticked, a clean URL and no filter count', () => {
+    renderInventory()
+    const live = liveCount()
+    expect(live).toBeGreaterThan(24)
+    expect(live).toBeLessThan(200)
+    expect(screen.getByText(`${live} vehicles`)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Live' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Upcoming' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Ended' })).not.toBeChecked()
+    for (const card of screen.getAllByRole('article')) expect(card).toHaveTextContent(/Live · Ends in/)
+    expect(screen.getByTestId('location').textContent).toBe('')
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Auction status' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear all' })).not.toBeInTheDocument()
+  })
+
+  it('shows every status when Live is unticked, with status=all in the URL', async () => {
+    const user = userEvent.setup()
+    renderInventory()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Live' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('?status=all')
+    expect(screen.getByText('200 vehicles')).toBeInTheDocument()
+    for (const name of ['Live', 'Upcoming', 'Ended']) expect(screen.getByRole('checkbox', { name })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Auction status (1)' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Live' }))
+    expect(screen.getByTestId('location').textContent).toBe('')
+  })
+
+  it('adds a ticked status to Live and counts each status', async () => {
+    const user = userEvent.setup()
+    renderInventory()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Upcoming' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('?status=live&status=upcoming')
+    expect(screen.getByRole('button', { name: 'Filters (2)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Auction status (2)' })).toBeInTheDocument()
+  })
+
+  it('Clear all goes back to Live and a clean URL', async () => {
+    const user = userEvent.setup()
+    renderInventory(['/?status=all&body=SUV'])
+
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('')
+    expect(screen.getByRole('checkbox', { name: 'Live' })).toBeChecked()
+    expect(screen.getByText(`${liveCount()} vehicles`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+  })
+
   it('links each card to its detail page and never shows a reserve amount', () => {
     // Every page of 48, so all 200 cards are checked.
     const cards: HTMLElement[] = []
     for (let page = 1; page <= 5; page++) {
-      const { unmount } = renderInventory([`/?perPage=48&page=${page}`])
+      const { unmount } = renderInventory([`/?status=all&perPage=48&page=${page}`])
       cards.push(...screen.getAllByRole('article'))
       unmount()
     }
@@ -303,32 +413,42 @@ describe('InventoryPage pagination', () => {
     screen.getAllByRole('article').map((card) => within(card).getByRole('link').getAttribute('href'))
   const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' })
 
-  it('shows 24 cards by default with the range and a pagination nav', () => {
+  it('shows 24 cards by default with the range and a pagination nav, over the live lots', () => {
     renderInventory()
+    const live = liveCount()
+    expect(live).toBeGreaterThan(24)
     expect(screen.getAllByRole('article')).toHaveLength(24)
-    expect(screen.getByText('Showing 1–24 of 200')).toBeInTheDocument()
-    expect(screen.getByText('200 vehicles')).toHaveAttribute('aria-live', 'polite')
-    expect(screen.getByText('Showing 1–24 of 200')).not.toHaveAttribute('aria-live')
+    expect(screen.getByText(`Showing 1–24 of ${live}`)).toBeInTheDocument()
+    expect(screen.getByText(`${live} vehicles`)).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByText(`Showing 1–24 of ${live}`)).not.toHaveAttribute('aria-live')
     const nav = pagination()!
     expect(within(nav).getByRole('button', { name: 'Previous' })).toBeDisabled()
     expect(within(nav).getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
-    expect(within(nav).getByText('Page 1 of 9')).toBeInTheDocument()
+    expect(within(nav).getByText(`Page 1 of ${Math.ceil(live / 24)}`)).toBeInTheDocument()
+  })
+
+  it('pages through all 200 with status=all', () => {
+    renderInventory(['/?status=all'])
+    expect(screen.getByText('Showing 1–24 of 200')).toBeInTheDocument()
+    expect(within(pagination()!).getByText('Page 1 of 9')).toBeInTheDocument()
   })
 
   it('Next shows cards 25–48, puts page=2 in the URL and moves focus to the top of the results', async () => {
     const user = userEvent.setup()
     renderInventory()
+    const live = liveCount()
+    expect(live).toBeGreaterThanOrEqual(48)
     const first = cardHrefs()
 
     await user.click(screen.getByRole('button', { name: 'Next' }))
 
     expect(screen.getByTestId('location').textContent).toBe('?page=2')
-    expect(screen.getByText('Showing 25–48 of 200')).toBeInTheDocument()
+    expect(screen.getByText(`Showing 25–48 of ${live}`)).toBeInTheDocument()
     const second = cardHrefs()
     expect(second).toHaveLength(24)
     expect(second.filter((href) => first.includes(href))).toEqual([])
     expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('200 vehicles').parentElement).toHaveFocus()
+    expect(screen.getByText(`${live} vehicles`).parentElement).toHaveFocus()
 
     await user.click(screen.getByRole('button', { name: 'Previous' }))
     expect(screen.getByTestId('location').textContent).toBe('')
@@ -337,9 +457,9 @@ describe('InventoryPage pagination', () => {
 
   it('jumps to a numbered page', async () => {
     const user = userEvent.setup()
-    renderInventory()
+    renderInventory(['/?status=all'])
     await user.click(screen.getByRole('button', { name: 'Page 9' }))
-    expect(screen.getByTestId('location').textContent).toBe('?page=9')
+    expect(screen.getByTestId('location').textContent).toBe('?status=all&page=9')
     expect(screen.getAllByRole('article')).toHaveLength(8)
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   })
@@ -351,14 +471,14 @@ describe('InventoryPage pagination', () => {
 
     expect(screen.getByTestId('location').textContent).toBe('?perPage=48')
     expect(screen.getAllByRole('article')).toHaveLength(48)
-    expect(screen.getByText('Showing 1–48 of 200')).toBeInTheDocument()
+    expect(screen.getByText(`Showing 1–48 of ${liveCount()}`)).toBeInTheDocument()
   })
 
   it('goes back to page 1, keeping the page size, when a filter, the search or the sort changes', async () => {
     const user = userEvent.setup()
     renderInventory(['/?page=2&perPage=12'])
-    await user.click(screen.getByRole('checkbox', { name: 'Live' }))
-    expect(screen.getByTestId('location').textContent).toBe('?status=live&perPage=12')
+    await user.click(screen.getByRole('checkbox', { name: 'Ended' }))
+    expect(screen.getByTestId('location').textContent).toBe('?status=live&status=ended&perPage=12')
     cleanupAndRender(['/?page=2&perPage=12'])
     await user.selectOptions(screen.getByLabelText('Sort by'), 'km')
     expect(screen.getByTestId('location').textContent).toBe('?sort=km&perPage=12')
@@ -379,7 +499,7 @@ describe('InventoryPage pagination', () => {
   })
 
   it('clamps a page past the end to the last page', () => {
-    renderInventory(['/?page=99'])
+    renderInventory(['/?status=all&page=99'])
     expect(screen.getAllByRole('article')).toHaveLength(8)
     expect(screen.getByText('Showing 193–200 of 200')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Page 9' })).toHaveAttribute('aria-current', 'page')
@@ -392,12 +512,12 @@ describe('InventoryPage pagination', () => {
   })
 
   it('hides the pagination and the range when every result fits on one page', () => {
-    renderInventory([`/?q=${vehicles[0].vin}`])
+    renderInventory([`/?q=${vehicles[0].vin}&status=all`])
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(pagination()).not.toBeInTheDocument()
     expect(screen.queryByText(/^Showing /)).not.toBeInTheDocument()
 
-    cleanupAndRender(['/?perPage=48&body=coupe'])
+    cleanupAndRender(['/?perPage=48&body=coupe&status=all'])
     const coupes = vehicles.filter((v) => v.body_style === 'coupe').length
     expect(coupes).toBeLessThanOrEqual(48)
     expect(pagination()).not.toBeInTheDocument()
@@ -421,7 +541,7 @@ describe('InventoryPage pagination', () => {
     expect(screen.getByRole('link', { name: 'Back to results' })).toHaveAttribute('href', '/?page=2')
 
     await user.click(screen.getByRole('link', { name: 'Back to results' }))
-    expect(screen.getByText('Showing 25–48 of 200')).toBeInTheDocument()
+    expect(screen.getByText(`Showing 25–48 of ${liveCount()}`)).toBeInTheDocument()
     expect(cardHrefs()).toEqual(pageTwo)
     vi.restoreAllMocks()
   })

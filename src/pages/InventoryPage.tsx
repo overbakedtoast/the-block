@@ -14,6 +14,7 @@ import {
   buildRows,
   buyerStanding,
   countActiveFilters,
+  countHiddenByDefaultStatus,
   deriveAuctionState,
   filterVehicles,
   getFacets,
@@ -58,6 +59,12 @@ export default function InventoryPage() {
   const clearPanelFilters = () =>
     updateFilters({ ...DEFAULT_FILTERS, q: filters.q, sort: filters.sort, perPage: filters.perPage })
   const clearAll = () => updateFilters({ ...DEFAULT_FILTERS, sort: filters.sort, perPage: filters.perPage })
+  // Widens the Live default to every status, keeping the search and everything else. The button
+  // goes away with the empty state, so focus moves to the result count, which stays on the page.
+  const searchAllAuctions = () => {
+    updateFilters({ status: [] })
+    countRef.current?.focus()
+  }
 
   // Takes keyboard and screen-reader users to the top of the new page.
   const goToPage = (page: number) => {
@@ -164,7 +171,12 @@ export default function InventoryPage() {
             )}
           </div>
           {results.length === 0 ? (
-            <EmptyState onClear={clearAll} />
+            <EmptyState
+              onClear={clearAll}
+              hiddenCount={countHiddenByDefaultStatus(rows, filters)}
+              narrowed={filters.q.trim() !== '' || activeCount > 0}
+              onSearchAll={searchAllAuctions}
+            />
           ) : (
             <ul className="inventory__grid">
               {paged.items.map((row) => (
