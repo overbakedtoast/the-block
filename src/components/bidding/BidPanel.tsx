@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { useAuctionClock } from '../hooks/useAuctionClock'
-import { anchorMoved, getAuctionTiming } from '../lib/auctionTime'
+import { useAuctionClock } from '../../hooks/useAuctionClock'
+import { anchorMoved, getAuctionTiming } from '../../lib/auctionTime'
 import {
   canBuyNow,
   hasBidRoom,
@@ -12,14 +12,14 @@ import {
   reserveStatus,
   validateBid,
   validateBuyNow,
-} from '../lib/bidding'
-import { formatCAD, formatCountdown, formatDateTime, vehicleName } from '../lib/format'
-import { buyerStanding, deriveAuctionState, displayPrice, type BuyerStanding } from '../lib/inventory'
-import { addBid, getAllBids, getAnchor, isPersistent, type BidKind, type BidRecord } from '../lib/storage'
-import type { Vehicle } from '../types/vehicle'
-import ConfirmDialog from './ConfirmDialog'
-import ReserveChip from './ReserveChip'
-import StatusChip from './StatusChip'
+} from '../../lib/bidding'
+import { formatCAD, formatCountdown, formatDateTime, vehicleName } from '../../lib/format'
+import { buyerStanding, deriveAuctionState, displayPrice, type BuyerStanding } from '../../lib/inventory'
+import { addBid, getAllBids, getAnchor, isPersistent, type BidKind, type BidRecord } from '../../lib/storage'
+import type { Vehicle } from '../../types/vehicle'
+import ConfirmDialog from '../ui/ConfirmDialog'
+import ReserveChip from '../ui/ReserveChip'
+import StatusChip from '../ui/StatusChip'
 import './BidPanel.css'
 
 interface Pending {
@@ -34,6 +34,9 @@ interface BidPanelProps {
   /** Called with a fresh read of storage after every check or write. */
   onBidsChange: (bids: BidRecord[]) => void
 }
+
+/** id of the panel's section; the mobile bid bar scrolls to and focuses it. */
+export const BID_PANEL_ID = 'bid-panel'
 
 const STANDING_TEXT: Record<Exclude<BuyerStanding, 'none' | 'purchased'>, string> = {
   high_bidder: "You're the high bidder",
@@ -132,7 +135,7 @@ export default function BidPanel({ vehicle, myBids, onBidsChange }: BidPanelProp
   }
 
   return (
-    <section ref={panelRef} className="bid-panel" aria-labelledby="auction-heading" tabIndex={-1}>
+    <section ref={panelRef} id={BID_PANEL_ID} className="bid-panel" aria-labelledby="auction-heading" tabIndex={-1}>
       <h2 id="auction-heading" className="visually-hidden">
         Auction
       </h2>

@@ -30,6 +30,24 @@ const withFilters = (patch: Partial<Filters>) => filterVehicles(rows, { ...DEFAU
 const bid = (vehicleId: string, amount: number): BidRecord => ({ vehicleId, amount, placedAt: '2026-12-08T15:30:00.000Z' })
 
 describe('parseFilters / serializeFilters', () => {
+  it('reads page and perPage, omitting the defaults', () => {
+    expect(parseFilters(new URLSearchParams('page=2&perPage=48'), facets)).toEqual({ ...DEFAULT_FILTERS, page: 2, perPage: 48 })
+    expect(serializeFilters({ ...DEFAULT_FILTERS, page: 2, perPage: 12 }).toString()).toBe('page=2&perPage=12')
+    expect(serializeFilters({ ...DEFAULT_FILTERS, page: 1, perPage: 24 }).toString()).toBe('')
+  })
+
+  it('drops invalid page and perPage values', () => {
+    for (const query of ['page=0', 'page=-2', 'page=abc', 'page=1.5', 'perPage=13', 'perPage=0', 'perPage=x']) {
+      expect(parseFilters(new URLSearchParams(query), facets)).toEqual(DEFAULT_FILTERS)
+    }
+    // An out-of-range page is kept here; the list clamps it to the last page.
+    expect(parseFilters(new URLSearchParams('page=99'), facets).page).toBe(99)
+  })
+
+  it('does not count page or perPage as active filters', () => {
+    expect(countActiveFilters({ ...DEFAULT_FILTERS, page: 4, perPage: 48 })).toBe(0)
+  })
+
   it('omits every default, giving an empty query string', () => {
     expect(serializeFilters(DEFAULT_FILTERS).toString()).toBe('')
     expect(parseFilters(new URLSearchParams(), facets)).toEqual(DEFAULT_FILTERS)
@@ -48,6 +66,8 @@ describe('parseFilters / serializeFilters', () => {
       maxPrice: 30_000,
       buyNow: true,
       sort: 'price_desc',
+      page: 3,
+      perPage: 48,
     }
     const params = serializeFilters(filters)
     expect(params.getAll('body')).toEqual(['truck', 'SUV'])

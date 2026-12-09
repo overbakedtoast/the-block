@@ -1,7 +1,7 @@
 .filter-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -29,18 +29,55 @@
 }
 
 .filter-group {
+  border-top: 1px solid var(--color-border);
+}
+
+.filter-group__heading {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.filter-group__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A chevron drawn with borders: points down when closed, up when open. */
+.filter-group__chevron {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: var(--space-1);
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+  transition: transform 150ms ease;
+}
+
+.filter-group__toggle[aria-expanded='true'] .filter-group__chevron {
+  transform: translateY(25%) rotate(225deg);
+}
+
+.filter-group__body {
+  padding-bottom: var(--space-3);
+}
+
+.filter-fieldset {
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
-  min-width: 0;
-}
-
-.filter-group__legend {
-  display: block;
-  margin-bottom: var(--space-2);
-  padding: 0;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
 }
 
 .filter-group__options {
@@ -63,10 +100,6 @@
   height: 1.125rem;
   margin: 0;
   accent-color: var(--color-brand);
-}
-
-.filter-check--standalone {
-  font-weight: 600;
 }
 
 .filter-price {

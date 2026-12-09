@@ -1,0 +1,71 @@
+.mobile-bid-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--bid-bar-height);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: 0 -4px 12px rgb(21 26 33 / 10%);
+  transition:
+    transform 150ms ease,
+    visibility 150ms;
+}
+
+/* The bid panel is on screen: slide the bar away. visibility also takes it out of the tab order. */
+.mobile-bid-bar--hidden {
+  visibility: hidden;
+  transform: translateY(100%);
+}
+
+/* Not measured yet: start hidden without the slide, so the first report never animates. */
+.mobile-bid-bar--unmeasured {
+  transition: none;
+}
+
+.mobile-bid-bar__price {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mobile-bid-bar__label {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.mobile-bid-bar__amount {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mobile-bid-bar__button {
+  flex-shrink: 0;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+/* Room under the page so the bar never covers the last content or the footer. Kept while the bar is
+   slid away, so hiding it never shifts the layout. */
+body:has(.mobile-bid-bar) {
+  padding-bottom: calc(var(--bid-bar-height) + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 960px) {
+  .mobile-bid-bar {
+    display: none;
+  }
+
+  body:has(.mobile-bid-bar) {
+    padding-bottom: 0;
+  }
+}

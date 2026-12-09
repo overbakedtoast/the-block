@@ -1,14 +1,14 @@
 import { memo } from 'react'
 import { Link } from 'react-router-dom'
-import type { AuctionStatus } from '../lib/auctionTime'
-import { priceLabel, reserveStatus, type AuctionState } from '../lib/bidding'
-import { formatCAD, formatKm, vehicleName } from '../lib/format'
-import { displayPrice, type BuyerStanding } from '../lib/inventory'
-import type { Vehicle } from '../types/vehicle'
-import GradeBadge from './GradeBadge'
-import ReserveChip from './ReserveChip'
-import StatusChip from './StatusChip'
-import TitleBadge from './TitleBadge'
+import type { AuctionStatus } from '../../lib/auctionTime'
+import { priceLabel, reserveStatus, type AuctionState } from '../../lib/bidding'
+import { formatCAD, formatKm, vehicleName } from '../../lib/format'
+import { displayPrice, type BuyerStanding } from '../../lib/inventory'
+import type { Vehicle } from '../../types/vehicle'
+import GradeBadge from '../ui/GradeBadge'
+import ReserveChip from '../ui/ReserveChip'
+import StatusChip from '../ui/StatusChip'
+import TitleBadge from '../ui/TitleBadge'
 import './VehicleCard.css'
 
 interface VehicleCardProps {
@@ -41,14 +41,8 @@ function VehicleCard({ vehicle, state, startsAt, endsAt, status, from, standing 
 
   return (
     <article className="vehicle-card">
-      <img
-        className="vehicle-card__image"
-        src={vehicle.images[0]}
-        alt={name}
-        loading="lazy"
-        width={800}
-        height={600}
-      />
+      {/* Empty alt: the title link right below already names the vehicle, so the photo adds nothing to read. */}
+      <img className="vehicle-card__image" src={vehicle.images[0]} alt="" loading="lazy" width={800} height={450} />
       <div className="vehicle-card__body">
         <div className="vehicle-card__chips">
           <StatusChip startsAt={startsAt} endsAt={endsAt} />

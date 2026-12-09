@@ -10,9 +10,11 @@ import {
   getAnchor,
   getBidHistory,
   getDefaultStore,
+  getFiltersHidden,
   isPersistent,
   readJSON,
   setAnchor,
+  setFiltersHidden,
   writeJSON,
   type KeyValueStore,
 } from './storage'
@@ -168,5 +170,46 @@ describe('getDefaultStore', () => {
     expect(isPersistent(store)).toBe(false)
     store.setItem('k', 'v')
     expect(store.getItem('k')).toBe('v')
+  })
+})
+
+describe('filter sidebar preference', () => {
+  it('defaults to shown and remembers the choice under the app prefix', () => {
+    const store = createMemoryStore()
+    expect(getFiltersHidden(store)).toBe(false)
+    expect(setFiltersHidden(true, store)).toBe(true)
+    expect(getFiltersHidden(store)).toBe(true)
+    expect(store.getItem(`${KEY_PREFIX}ui:filtersHidden`)).toBe('true')
+    expect(setFiltersHidden(false, store)).toBe(true)
+    expect(getFiltersHidden(store)).toBe(false)
+  })
+
+  it('reads anything but true as shown', () => {
+    const store = createMemoryStore()
+    for (const raw of ['"true"', '1', 'not json', '{}']) {
+      store.setItem(`${KEY_PREFIX}ui:filtersHidden`, raw)
+      expect(getFiltersHidden(store)).toBe(false)
+    }
+  })
+
+  it('never throws when the store fails', () => {
+    const broken: KeyValueStore = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => {},
+    }
+    expect(getFiltersHidden(broken)).toBe(false)
+    expect(setFiltersHidden(true, broken)).toBe(false)
+  })
+
+  it('is kept by Reset demo, which clears only bids and auction times', () => {
+    const store = createMemoryStore()
+    setFiltersHidden(true, store)
+    clearDemoData(store)
+    expect(getFiltersHidden(store)).toBe(true)
   })
 })

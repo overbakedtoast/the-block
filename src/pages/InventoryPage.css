@@ -21,6 +21,15 @@
   grid-column: 1 / -1;
 }
 
+.inventory__sidebar-toggle {
+  display: none;
+}
+
+/* Mobile: search, then sort and page size side by side, then the Filters toggle. */
+.inventory__filter-toggle {
+  grid-column: 1 / -1;
+}
+
 .sort-select {
   display: flex;
   flex-direction: column;
@@ -43,8 +52,42 @@
   display: block;
 }
 
+/* Mobile: 'Show N results' stays at the bottom of the screen while the open panel scrolls. */
+.inventory__filters-footer {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-3) 0;
+  background: var(--color-bg);
+}
+
+.inventory__show-results {
+  width: 100%;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.inventory__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+/* Focus moves here from 'Show N results' and page changes; a subtle ring, and only for keyboard users. */
+.inventory__summary:focus-visible {
+  outline-width: 2px;
+}
+
+.inventory__range {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 .inventory__count {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   font-weight: 600;
   color: var(--color-text-muted);
 }
@@ -60,14 +103,19 @@
 
 @media (min-width: 768px) {
   .inventory__controls {
-    grid-template-columns: minmax(0, 1fr) 14rem;
+    grid-template-columns: minmax(0, 1fr) 14rem 6rem auto;
+  }
+
+  .inventory__sidebar-toggle {
+    display: inline-flex;
   }
 
   .inventory__search {
     grid-column: auto;
   }
 
-  .inventory__filter-toggle {
+  .inventory__filter-toggle,
+  .inventory__filters-footer {
     display: none;
   }
 
@@ -82,6 +130,15 @@
     top: var(--space-4);
     max-height: calc(100vh - 2 * var(--space-4));
     overflow-y: auto;
+  }
+
+  /* Sidebar hidden: the results take the full width, so the grid gains columns. */
+  .inventory__layout--full {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory__filters--hidden-desktop {
+    display: none;
   }
 
   .inventory__grid {

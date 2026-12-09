@@ -1,5 +1,5 @@
-import { formatGrade } from '../lib/format'
-import { gradeBand } from '../lib/grade'
+import { formatGrade } from '../../lib/format'
+import { gradeBand } from '../../lib/grade'
 import './GradeBadge.css'
 
 export default function GradeBadge({ grade }: { grade: number }) {

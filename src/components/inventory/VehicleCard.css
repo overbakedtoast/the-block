@@ -16,8 +16,8 @@
   transform: translateY(-2px);
 }
 
-/* Focus ring for the stretched link is drawn on the whole card. */
-.vehicle-card:focus-within {
+/* Focus ring for the stretched link is drawn on the whole card, for keyboard focus only. */
+.vehicle-card:has(.vehicle-card__link:focus-visible) {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -25,7 +25,8 @@
 .vehicle-card__image {
   width: 100%;
   height: auto;
-  aspect-ratio: 4 / 3;
+  /* 16:9 keeps the photo short on a phone, so more than one card fits on screen. */
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   background: var(--color-grey-100);
 }

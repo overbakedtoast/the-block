@@ -1,4 +1,4 @@
-import type { ReserveStatus } from '../lib/bidding'
+import type { ReserveStatus } from '../../lib/bidding'
 import './ReserveChip.css'
 
 const LABELS: Record<ReserveStatus, string> = {

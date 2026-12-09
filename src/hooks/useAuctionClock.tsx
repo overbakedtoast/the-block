@@ -10,6 +10,8 @@ interface AuctionClock {
   now: number
   /** True when this page load replaced an expired anchor and cleared the buyer's earlier bids. */
   bidsCleared: boolean
+  /** False when this page load could not store its anchor, so times and bids will not survive a reload. */
+  anchorSaved: boolean
 }
 
 const AuctionClockContext = createContext<AuctionClock | null>(null)
@@ -24,14 +26,14 @@ const TICK_MS = 1000
 const clearingAnchors = new Set<number>()
 
 function loadAnchor() {
-  const { anchor, cleared } = getOrCreateAnchor(getDefaultStore(), vehicles, Date.now())
+  const { anchor, saved, cleared } = getOrCreateAnchor(getDefaultStore(), vehicles, Date.now())
   if (cleared) clearingAnchors.add(anchor.createdAt)
-  return { offsetMs: anchor.offsetMs, bidsCleared: clearingAnchors.has(anchor.createdAt) }
+  return { offsetMs: anchor.offsetMs, bidsCleared: clearingAnchors.has(anchor.createdAt), anchorSaved: saved }
 }
 
 export function AuctionClockProvider({ children }: { children: ReactNode }) {
   // Read (or create) the stored anchor once per page load.
-  const [{ offsetMs, bidsCleared }] = useState(loadAnchor)
+  const [{ offsetMs, bidsCleared, anchorSaved }] = useState(loadAnchor)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export function AuctionClockProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id)
   }, [])
 
-  return <AuctionClockContext.Provider value={{ offsetMs, now, bidsCleared }}>{children}</AuctionClockContext.Provider>
+  return <AuctionClockContext.Provider value={{ offsetMs, now, bidsCleared, anchorSaved }}>{children}</AuctionClockContext.Provider>
 }
 
 // Exported beside its provider on purpose; the hook and provider only make sense together.

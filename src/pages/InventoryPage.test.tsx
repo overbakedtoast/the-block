@@ -1,11 +1,13 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { vehicles } from '../data/vehicles'
 import { AuctionClockProvider } from '../hooks/useAuctionClock'
 import { formatCAD, vehicleName } from '../lib/format'
+import { getFiltersHidden, setFiltersHidden } from '../lib/storage'
 import InventoryPage from './InventoryPage'
+import VehicleDetailPage from './VehicleDetailPage'
 
 function LocationProbe() {
   const location = useLocation()
@@ -47,6 +49,10 @@ function renderInventory(initialEntries = ['/'], initialIndex = initialEntries.l
 const searchable = (v: (typeof vehicles)[number]) =>
   [v.make, v.model, v.trim, v.vin, v.lot, v.selling_dealership, v.city].join(' ').toLowerCase()
 
+afterEach(() => {
+  setFiltersHidden(false)
+})
+
 describe('InventoryPage', () => {
   it('narrows the results as the buyer types and mirrors the search in the URL', async () => {
     const user = userEvent.setup()
@@ -58,7 +64,7 @@ describe('InventoryPage', () => {
     const expected = vehicles.filter((v) => searchable(v).includes('ford')).length
     expect(expected).toBeLessThan(200)
     expect(screen.getByText(`${expected} vehicles`)).toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(expected)
+    expect(screen.getAllByRole('article')).toHaveLength(Math.min(expected, 24))
     expect(screen.getByTestId('location')).toHaveTextContent('?q=ford')
   })
 
@@ -100,6 +106,7 @@ describe('InventoryPage', () => {
     const user = userEvent.setup()
     renderInventory()
 
+    await user.click(screen.getByRole('button', { name: 'Body style' }))
     await user.click(screen.getByRole('checkbox', { name: 'SUV' }))
     expect(screen.getByTestId('location').textContent).toBe('?body=SUV')
     const suvs = vehicles.filter((v) => v.body_style === 'SUV').length
@@ -122,6 +129,134 @@ describe('InventoryPage', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('shows the active filter count on the Filters toggle', async () => {
+    const user = userEvent.setup()
+    renderInventory(['/?body=SUV&body=truck&buyNow=1'])
+    expect(screen.getByRole('button', { name: 'Filters (3)' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+  })
+
+  it('closes the filter panel from "Show N results" and moves focus to the result count', async () => {
+    const user = userEvent.setup()
+    renderInventory()
+    const toggle = screen.getByRole('button', { name: /^Filters/ })
+    await user.click(toggle)
+    const panel = screen.getByRole('complementary', { name: 'Filters' })
+    expect(panel).toHaveClass('inventory__filters--open')
+    expect(within(panel).getByRole('button', { name: 'Show 200 results' })).toBeInTheDocument()
+
+    await user.click(within(panel).getByRole('button', { name: 'Body style' }))
+    await user.click(within(panel).getByRole('checkbox', { name: 'SUV' }))
+    const suvs = vehicles.filter((v) => v.body_style === 'SUV').length
+    const show = within(panel).getByRole('button', { name: `Show ${suvs} results` })
+    // Record the panel's state at the moment focus lands: it must already be closed.
+    const count = screen.getByText(`${suvs} vehicles`).parentElement!
+    let openWhenFocused: boolean | null = null
+    count.addEventListener('focus', () => {
+      openWhenFocused = panel.classList.contains('inventory__filters--open')
+    })
+
+    await user.click(show)
+    expect(openWhenFocused).toBe(false)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(panel).not.toHaveClass('inventory__filters--open')
+    expect(screen.getByText(`${suvs} vehicles`).parentElement).toHaveFocus()
+  })
+
+  it('says "result" for a single match', async () => {
+    const user = userEvent.setup()
+    renderInventory([`/?q=${vehicles[0].vin}`])
+    await user.click(screen.getByRole('button', { name: /^Filters/ }))
+    expect(screen.getByRole('button', { name: 'Show 1 result' })).toBeInTheDocument()
+    expect(screen.getByText('1 vehicle')).toHaveAttribute('aria-live', 'polite')
+  })
+
+  it('sets the document title and restores it on leaving', () => {
+    document.title = 'Before'
+    const { unmount } = renderInventory()
+    expect(document.title).toBe('Inventory · The Block')
+    unmount()
+    expect(document.title).toBe('Before')
+  })
+
+  it('has one h1 and a main landmark the skip link can target', () => {
+    renderInventory()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main')
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1')
+  })
+
+  it('gives card photos an empty alt, since the title link names the vehicle', () => {
+    renderInventory()
+    const card = screen.getAllByRole('article')[0]
+    expect(within(card).queryByRole('img')).not.toBeInTheDocument()
+    expect(card.querySelector('img')).toHaveAttribute('alt', '')
+  })
+
+  it('opens and closes a filter group from its header', async () => {
+    const user = userEvent.setup()
+    renderInventory()
+    const make = screen.getByRole('button', { name: 'Make' })
+    expect(make).toHaveAttribute('aria-expanded', 'false')
+    const body = document.getElementById(make.getAttribute('aria-controls')!)!
+    expect(body).not.toBeVisible()
+    expect(screen.queryByRole('checkbox', { name: 'Toyota' })).not.toBeInTheDocument()
+
+    await user.click(make)
+    expect(make).toHaveAttribute('aria-expanded', 'true')
+    expect(body).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: 'Toyota' })).toBeInTheDocument()
+
+    await user.click(make)
+    expect(make).toHaveAttribute('aria-expanded', 'false')
+    expect(body).not.toBeVisible()
+  })
+
+  it('opens Auction status and Price by default and keeps the rest collapsed', () => {
+    renderInventory()
+    const expanded = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-expanded')
+    expect(expanded('Auction status')).toBe('true')
+    expect(expanded('Price')).toBe('true')
+    for (const name of ['Minimum condition grade', 'Buy Now', 'Body style', 'Title status', 'Make', 'Province']) {
+      expect(expanded(name)).toBe('false')
+    }
+  })
+
+  it('opens a group with an active filter from the URL and shows its count', () => {
+    renderInventory(['/?make=Toyota&make=Honda&minGrade=4'])
+    const make = screen.getByRole('button', { name: 'Make (2)' })
+    expect(make).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('checkbox', { name: 'Toyota' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Minimum condition grade (1)' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Province' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('hides the desktop sidebar, flips aria-expanded and remembers the choice', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderInventory(['/?body=SUV'])
+    const panel = screen.getByRole('complementary', { name: 'Filters' })
+    const hide = screen.getByRole('button', { name: 'Hide filters' })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    expect(hide).toHaveAttribute('aria-controls', 'inventory-filters')
+    expect(panel).not.toHaveClass('inventory__filters--hidden-desktop')
+
+    await user.click(hide)
+    expect(panel).toHaveClass('inventory__filters--hidden-desktop')
+    expect(hide).toHaveAccessibleName('Show filters (1)')
+    expect(hide).toHaveAttribute('aria-expanded', 'false')
+    expect(getFiltersHidden()).toBe(true)
+
+    unmount()
+    renderInventory()
+    expect(screen.getByRole('button', { name: 'Show filters' })).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'Show filters' }))
+    expect(screen.getByRole('complementary', { name: 'Filters' })).not.toHaveClass('inventory__filters--hidden-desktop')
+    expect(getFiltersHidden()).toBe(false)
+  })
+
   it('replaces the history entry while typing, so Back leaves the inventory', async () => {
     const user = userEvent.setup()
     renderInventory(['/start', '/'], 1)
@@ -135,9 +270,15 @@ describe('InventoryPage', () => {
   })
 
   it('links each card to its detail page and never shows a reserve amount', () => {
-    renderInventory()
-    const cards = screen.getAllByRole('article')
+    // Every page of 48, so all 200 cards are checked.
+    const cards: HTMLElement[] = []
+    for (let page = 1; page <= 5; page++) {
+      const { unmount } = renderInventory([`/?perPage=48&page=${page}`])
+      cards.push(...screen.getAllByRole('article'))
+      unmount()
+    }
     expect(cards).toHaveLength(200)
+    expect(new Set(cards.map((card) => within(card).getByRole('link').getAttribute('href'))).size).toBe(200)
 
     let checked = 0
     for (const card of cards) {
@@ -156,3 +297,137 @@ describe('InventoryPage', () => {
     expect(checked).toBeGreaterThan(100)
   })
 })
+
+describe('InventoryPage pagination', () => {
+  const cardHrefs = () =>
+    screen.getAllByRole('article').map((card) => within(card).getByRole('link').getAttribute('href'))
+  const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' })
+
+  it('shows 24 cards by default with the range and a pagination nav', () => {
+    renderInventory()
+    expect(screen.getAllByRole('article')).toHaveLength(24)
+    expect(screen.getByText('Showing 1–24 of 200')).toBeInTheDocument()
+    expect(screen.getByText('200 vehicles')).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByText('Showing 1–24 of 200')).not.toHaveAttribute('aria-live')
+    const nav = pagination()!
+    expect(within(nav).getByRole('button', { name: 'Previous' })).toBeDisabled()
+    expect(within(nav).getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByText('Page 1 of 9')).toBeInTheDocument()
+  })
+
+  it('Next shows cards 25–48, puts page=2 in the URL and moves focus to the top of the results', async () => {
+    const user = userEvent.setup()
+    renderInventory()
+    const first = cardHrefs()
+
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('?page=2')
+    expect(screen.getByText('Showing 25–48 of 200')).toBeInTheDocument()
+    const second = cardHrefs()
+    expect(second).toHaveLength(24)
+    expect(second.filter((href) => first.includes(href))).toEqual([])
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('200 vehicles').parentElement).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(screen.getByTestId('location').textContent).toBe('')
+    expect(cardHrefs()).toEqual(first)
+  })
+
+  it('jumps to a numbered page', async () => {
+    const user = userEvent.setup()
+    renderInventory()
+    await user.click(screen.getByRole('button', { name: 'Page 9' }))
+    expect(screen.getByTestId('location').textContent).toBe('?page=9')
+    expect(screen.getAllByRole('article')).toHaveLength(8)
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
+  it('shows 48 per page and goes back to page 1 when the page size changes', async () => {
+    const user = userEvent.setup()
+    renderInventory(['/?page=3'])
+    await user.selectOptions(screen.getByLabelText('Per page'), '48')
+
+    expect(screen.getByTestId('location').textContent).toBe('?perPage=48')
+    expect(screen.getAllByRole('article')).toHaveLength(48)
+    expect(screen.getByText('Showing 1–48 of 200')).toBeInTheDocument()
+  })
+
+  it('goes back to page 1, keeping the page size, when a filter, the search or the sort changes', async () => {
+    const user = userEvent.setup()
+    renderInventory(['/?page=2&perPage=12'])
+    await user.click(screen.getByRole('checkbox', { name: 'Live' }))
+    expect(screen.getByTestId('location').textContent).toBe('?status=live&perPage=12')
+    cleanupAndRender(['/?page=2&perPage=12'])
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'km')
+    expect(screen.getByTestId('location').textContent).toBe('?sort=km&perPage=12')
+    cleanupAndRender(['/?page=2&perPage=12'])
+    await user.type(screen.getByLabelText('Search vehicles'), 'f')
+    expect(screen.getByTestId('location').textContent).toBe('?q=f&perPage=12')
+  })
+
+  it('keeps the page size and resets the page on Clear all and Clear filters', async () => {
+    const user = userEvent.setup()
+    renderInventory(['/?body=SUV&page=2&perPage=12'])
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(screen.getByTestId('location').textContent).toBe('?perPage=12')
+
+    cleanupAndRender(['/?q=zzzz&page=2&perPage=48'])
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByTestId('location').textContent).toBe('?perPage=48')
+  })
+
+  it('clamps a page past the end to the last page', () => {
+    renderInventory(['/?page=99'])
+    expect(screen.getAllByRole('article')).toHaveLength(8)
+    expect(screen.getByText('Showing 193–200 of 200')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 9' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('falls back to 24 per page for a page size it does not offer', () => {
+    renderInventory(['/?perPage=13'])
+    expect(screen.getAllByRole('article')).toHaveLength(24)
+    expect(screen.getByLabelText('Per page')).toHaveValue('24')
+  })
+
+  it('hides the pagination and the range when every result fits on one page', () => {
+    renderInventory([`/?q=${vehicles[0].vin}`])
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(pagination()).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Showing /)).not.toBeInTheDocument()
+
+    cleanupAndRender(['/?perPage=48&body=coupe'])
+    const coupes = vehicles.filter((v) => v.body_style === 'coupe').length
+    expect(coupes).toBeLessThanOrEqual(48)
+    expect(pagination()).not.toBeInTheDocument()
+  })
+
+  it('returns to the same page from a detail page with Back to results', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/?page=2']} useTransitions={false}>
+        <AuctionClockProvider>
+          <Routes>
+            <Route path="/" element={<InventoryPage />} />
+            <Route path="/vehicles/:id" element={<VehicleDetailPage />} />
+          </Routes>
+        </AuctionClockProvider>
+      </MemoryRouter>,
+    )
+    const pageTwo = cardHrefs()
+    await user.click(within(screen.getAllByRole('article')[0]).getByRole('link'))
+    expect(screen.getByRole('link', { name: 'Back to results' })).toHaveAttribute('href', '/?page=2')
+
+    await user.click(screen.getByRole('link', { name: 'Back to results' }))
+    expect(screen.getByText('Showing 25–48 of 200')).toBeInTheDocument()
+    expect(cardHrefs()).toEqual(pageTwo)
+    vi.restoreAllMocks()
+  })
+})
+
+function cleanupAndRender(entries: string[]) {
+  cleanup()
+  renderInventory(entries)
+}

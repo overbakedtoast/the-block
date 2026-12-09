@@ -160,3 +160,15 @@ export function clearBids(store: KeyValueStore = getDefaultStore()): boolean {
 export function clearDemoData(store: KeyValueStore = getDefaultStore()): boolean {
   return removeKeys([ANCHOR_KEY, BIDS_KEY], store)
 }
+
+const FILTERS_HIDDEN_KEY = `${KEY_PREFIX}ui:filtersHidden`
+
+/** The buyer's desktop choice to hide the filter sidebar. False when unset or unreadable; never throws. */
+export function getFiltersHidden(store: KeyValueStore = getDefaultStore()): boolean {
+  return readJSON<unknown>(FILTERS_HIDDEN_KEY, false, store) === true
+}
+
+/** Remembers the desktop sidebar choice. Returns false when the write failed; never throws. */
+export function setFiltersHidden(hidden: boolean, store: KeyValueStore = getDefaultStore()): boolean {
+  return writeJSON(FILTERS_HIDDEN_KEY, hidden, store)
+}

@@ -283,7 +283,10 @@ describe('VehicleDetailPage', () => {
 
   it('shows the not-found page for an unknown id', () => {
     renderDetail('/vehicles/not-a-real-id')
-    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to inventory' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main')
+    expect(document.title).toBe('Page not found · The Block')
   })
 })
 
@@ -792,5 +795,114 @@ describe('Bid panel', () => {
     expect(within(card).getByText('Purchased')).toBeInTheDocument()
     expect(within(card).queryByText('Your bid')).not.toBeInTheDocument()
     expect(card).toHaveTextContent(`Final price${formatCAD(vehicle.buy_now_price!)}`)
+  })
+})
+
+describe('Mobile bid bar', () => {
+  const bar = (button: HTMLElement) => button.closest('.mobile-bid-bar')!
+  const withBids = pick((v) => v.current_bid !== null && hasBidRoom(v))
+
+  it('shows the current bid on a live lot and jumps to the bid panel', async () => {
+    const user = userEvent.setup()
+    liveFor(withBids)
+    renderDetail(`/vehicles/${withBids.id}`)
+
+    const button = screen.getByRole('button', { name: 'Place a bid' })
+    expect(bar(button)).toHaveTextContent(`Current bid${formatCAD(withBids.current_bid!)}`)
+
+    await user.click(button)
+    expect(screen.getByRole('region', { name: 'Auction' })).toHaveFocus()
+  })
+
+  it('offers "View auction" on a live lot whose bids have reached Buy Now', async () => {
+    const user = userEvent.setup()
+    const vehicle = vehicles.find((v) => v.id === LOT_D0042)!
+    expect(hasBidRoom(vehicle)).toBe(false)
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    const button = screen.getByRole('button', { name: 'View auction' })
+    expect(screen.queryByRole('button', { name: 'Place a bid' })).not.toBeInTheDocument()
+    expect(bar(button)).toHaveTextContent(`Current bid${formatCAD(vehicle.current_bid!)}`)
+
+    await user.click(button)
+    expect(screen.getByRole('region', { name: 'Auction' })).toHaveFocus()
+  })
+
+  it('shows when an upcoming lot starts, with a button to view the auction', async () => {
+    const user = userEvent.setup()
+    const vehicle = vehicles[0]
+    startsIn(vehicle, 3 * HOUR_MS)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    const button = screen.getByRole('button', { name: 'View auction' })
+    expect(bar(button)).toHaveTextContent(/^Starts in 2h 59m|^Starts in 3h 0m/)
+    expect(bar(button)).toHaveTextContent(formatCAD(shownPrice(vehicle)))
+    expect(screen.queryByRole('button', { name: 'Place a bid' })).not.toBeInTheDocument()
+
+    await user.click(button)
+    expect(screen.getByRole('region', { name: 'Auction' })).toHaveFocus()
+  })
+
+  it('is not shown once the auction has ended', () => {
+    endedAgo(withBids)
+    renderDetail(`/vehicles/${withBids.id}`)
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(document.querySelector('.mobile-bid-bar')).toBeNull()
+  })
+
+  it('is not shown after the buyer bought the vehicle', () => {
+    const vehicle = pick((v) => v.buy_now_price !== null && hasBidRoom(v))
+    liveFor(vehicle)
+    addBid({ vehicleId: vehicle.id, amount: vehicle.buy_now_price!, placedAt: new Date().toISOString(), kind: 'buy_now' })
+    renderDetail(`/vehicles/${vehicle.id}`)
+    expect(screen.getByText('Purchased', { selector: 'header *' })).toBeInTheDocument()
+    expect(document.querySelector('.mobile-bid-bar')).toBeNull()
+  })
+
+  it('slides away while the bid panel is on screen', () => {
+    let report: (entries: Array<Pick<IntersectionObserverEntry, 'isIntersecting'>>) => void = () => {}
+    const observed: Element[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe(element: Element) {
+          observed.push(element)
+        }
+        disconnect() {}
+      },
+    )
+    try {
+      liveFor(withBids)
+      renderDetail(`/vehicles/${withBids.id}`)
+      const barElement = bar(screen.getByRole('button', { name: 'Place a bid', hidden: true }))
+      expect(observed).toEqual([screen.getByRole('region', { name: 'Auction' })])
+      // Hidden, without the slide, until the observer first reports.
+      expect(barElement).toHaveClass('mobile-bid-bar--hidden', 'mobile-bid-bar--unmeasured')
+
+      act(() => report([{ isIntersecting: false }]))
+      expect(barElement).not.toHaveClass('mobile-bid-bar--hidden')
+      expect(barElement).not.toHaveClass('mobile-bid-bar--unmeasured')
+
+      act(() => report([{ isIntersecting: true }]))
+      expect(barElement).toHaveClass('mobile-bid-bar--hidden')
+
+      // Several queued entries: the last one is the panel's current state.
+      act(() => report([{ isIntersecting: true }, { isIntersecting: false }]))
+      expect(barElement).not.toHaveClass('mobile-bid-bar--hidden')
+      act(() => report([{ isIntersecting: false }, { isIntersecting: true }]))
+      expect(barElement).toHaveClass('mobile-bid-bar--hidden')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('has one h1 and a main landmark the skip link can target', () => {
+    renderDetail(`/vehicles/${vehicles[0].id}`)
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main')
   })
 })

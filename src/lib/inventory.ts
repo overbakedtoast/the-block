@@ -1,6 +1,7 @@
 import { BODY_STYLES, TITLE_STATUSES, type BodyStyle, type TitleStatus, type Vehicle } from '../types/vehicle'
 import { getAuctionTiming, type AuctionStatus, type AuctionTiming } from './auctionTime'
 import { reserveStatus, type AuctionState } from './bidding'
+import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from './pagination'
 import type { BidRecord } from './storage'
 
 export const AUCTION_STATUSES = ['live', 'upcoming', 'ended'] as const satisfies readonly AuctionStatus[]
@@ -31,6 +32,9 @@ export interface Filters {
   maxPrice: number | null
   buyNow: boolean
   sort: SortKey
+  /** 1-based; a page past the end is clamped when the list is paginated. */
+  page: number
+  perPage: PageSize
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -45,6 +49,8 @@ export const DEFAULT_FILTERS: Filters = {
   maxPrice: null,
   buyNow: false,
   sort: 'ending',
+  page: 1,
+  perPage: DEFAULT_PAGE_SIZE,
 }
 
 /** One vehicle with everything the list needs to filter, sort and display it. */
@@ -84,6 +90,17 @@ function parseGrade(value: string | null): number | null {
   return grade !== null && GRADE_OPTIONS.includes(grade) ? grade : null
 }
 
+/** A whole page number of 1 or more, else page 1. */
+function parsePage(value: string | null): number {
+  const page = parseNumber(value, 1, Number.MAX_SAFE_INTEGER)
+  return page !== null && Number.isInteger(page) ? page : 1
+}
+
+function parsePerPage(value: string | null): PageSize {
+  const perPage = parseNumber(value, 1, Number.MAX_SAFE_INTEGER)
+  return perPage !== null && isPageSize(perPage) ? perPage : DEFAULT_PAGE_SIZE
+}
+
 export function parseFilters(params: URLSearchParams, facets: Facets): Filters {
   const sort = params.get('sort')
   return {
@@ -98,6 +115,8 @@ export function parseFilters(params: URLSearchParams, facets: Facets): Filters {
     maxPrice: parsePrice(params.get('maxPrice')),
     buyNow: params.get('buyNow') === '1',
     sort: SORT_OPTIONS.some((o) => o.value === sort) ? (sort as SortKey) : DEFAULT_FILTERS.sort,
+    page: parsePage(params.get('page')),
+    perPage: parsePerPage(params.get('perPage')),
   }
 }
 
@@ -113,10 +132,12 @@ export function serializeFilters(filters: Filters): URLSearchParams {
   }
   if (filters.buyNow) params.set('buyNow', '1')
   if (filters.sort !== DEFAULT_FILTERS.sort) params.set('sort', filters.sort)
+  if (filters.page !== DEFAULT_FILTERS.page) params.set('page', String(filters.page))
+  if (filters.perPage !== DEFAULT_FILTERS.perPage) params.set('perPage', String(filters.perPage))
   return params
 }
 
-/** Number of panel filters in use (search and sort are not counted). */
+/** Number of panel filters in use (search, sort and paging are not counted). */
 export function countActiveFilters(filters: Filters): number {
   return (
     filters.body.length +

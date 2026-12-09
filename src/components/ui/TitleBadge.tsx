@@ -1,4 +1,4 @@
-import type { TitleStatus } from '../types/vehicle'
+import type { TitleStatus } from '../../types/vehicle'
 import './TitleBadge.css'
 
 /** Warns about rebuilt or salvage titles; renders nothing for a clean title. */

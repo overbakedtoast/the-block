@@ -1,4 +1,4 @@
-import type { Vehicle } from '../types/vehicle'
+import type { Vehicle } from '../../types/vehicle'
 
 export default function SellerCard({ vehicle }: { vehicle: Vehicle }) {
   return (

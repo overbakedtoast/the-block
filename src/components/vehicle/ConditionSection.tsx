@@ -1,6 +1,6 @@
-import { gradeDescription } from '../lib/grade'
-import type { Vehicle } from '../types/vehicle'
-import GradeBadge from './GradeBadge'
+import { gradeDescription } from '../../lib/grade'
+import type { Vehicle } from '../../types/vehicle'
+import GradeBadge from '../ui/GradeBadge'
 import './ConditionSection.css'
 
 const TITLE_WARNINGS = {

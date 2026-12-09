@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import BidPanel from '../components/BidPanel'
-import ConditionSection from '../components/ConditionSection'
-import Gallery from '../components/Gallery'
-import SellerCard from '../components/SellerCard'
-import SpecsTable from '../components/SpecsTable'
-import StatusChip from '../components/StatusChip'
+import BidPanel from '../components/bidding/BidPanel'
+import MobileBidBar from '../components/bidding/MobileBidBar'
+import ConditionSection from '../components/vehicle/ConditionSection'
+import Gallery from '../components/vehicle/Gallery'
+import SellerCard from '../components/vehicle/SellerCard'
+import SpecsTable from '../components/vehicle/SpecsTable'
+import StatusChip from '../components/ui/StatusChip'
 import { getVehicleById } from '../data/vehicles'
 import { useAuctionClock } from '../hooks/useAuctionClock'
 import { getAuctionTiming } from '../lib/auctionTime'
@@ -66,7 +67,7 @@ function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
   }, [name, vehicle.lot])
 
   return (
-    <main className="page detail">
+    <main id="main" tabIndex={-1} className="page detail">
       <BackLink />
       {/* Three blocks in reading order, so on mobile the bid panel follows the header and photos. */}
       <div className="detail__layout">
@@ -90,6 +91,7 @@ function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
           <SellerCard vehicle={vehicle} />
         </div>
       </div>
+      <MobileBidBar vehicle={vehicle} myBids={myBids} />
     </main>
   )
 }

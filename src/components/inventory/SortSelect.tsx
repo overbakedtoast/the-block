@@ -1,4 +1,4 @@
-import { SORT_OPTIONS, type SortKey } from '../lib/inventory'
+import { SORT_OPTIONS, type SortKey } from '../../lib/inventory'
 
 interface SortSelectProps {
   value: SortKey

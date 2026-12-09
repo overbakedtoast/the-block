@@ -90,6 +90,7 @@
 }
 
 .gallery__thumb:hover,
+.gallery__thumb:focus-visible,
 .gallery__thumb[aria-current='true'] {
   opacity: 1;
 }

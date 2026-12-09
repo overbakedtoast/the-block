@@ -1,5 +1,5 @@
-import { formatKm } from '../lib/format'
-import type { Vehicle } from '../types/vehicle'
+import { formatKm } from '../../lib/format'
+import type { Vehicle } from '../../types/vehicle'
 import './SpecsTable.css'
 
 /** "gasoline" -> "Gasoline"; values already capitalized ("CVT", "AWD", "SUV") are unchanged. */

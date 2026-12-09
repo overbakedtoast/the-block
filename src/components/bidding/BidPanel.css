@@ -10,6 +10,11 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* Focus lands on the panel from the mobile bid bar or after a dialog; a subtle ring, keyboard only. */
+.bid-panel:focus-visible {
+  outline-width: 2px;
+}
+
 .bid-panel > * {
   max-width: 100%;
 }

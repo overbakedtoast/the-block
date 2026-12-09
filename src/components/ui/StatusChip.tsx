@@ -1,6 +1,6 @@
-import { useAuctionClock } from '../hooks/useAuctionClock'
-import { auctionStatus } from '../lib/auctionTime'
-import { formatCountdown } from '../lib/format'
+import { useAuctionClock } from '../../hooks/useAuctionClock'
+import { auctionStatus } from '../../lib/auctionTime'
+import { formatCountdown } from '../../lib/format'
 import './StatusChip.css'
 
 interface StatusChipProps {
