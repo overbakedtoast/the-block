@@ -4,8 +4,10 @@ import { computeOffsetMs, getAuctionTiming, type AuctionStatus } from './auction
 import {
   applyBid,
   canBuyNow,
+  hasBidRoom,
   incrementFor,
   minNextBid,
+  parseBidInput,
   quickBids,
   reserveStatus,
   validateBid,
@@ -194,5 +196,62 @@ describe('applyBid', () => {
     const after = applyBid(before, 10_250)
     expect(after).toEqual({ ...before, current_bid: 10_250, bid_count: 3 })
     expect(before).toEqual(state({ current_bid: 10_000, bid_count: 2 }))
+  })
+})
+
+describe('parseBidInput', () => {
+  it.each([
+    ['21500', 21_500],
+    ['21,500', 21_500],
+    ['$21,500', 21_500],
+    [' 21500 ', 21_500],
+    ['$ 21,500', 21_500],
+    ['21500.50', 21_500.5],
+    ['-5', -5],
+  ])('reads %j as %d', (text, expected) => {
+    expect(parseBidInput(text)).toBe(expected)
+  })
+
+  it.each(['', '   ', '$', 'abc', '21k', '1e5', '0x10', '21 500', '$$21500'])('reads %j as NaN', (text) => {
+    expect(parseBidInput(text)).toBeNaN()
+  })
+
+  it('feeds validateBid the right error codes', () => {
+    const live = ctx(state())
+    expect(validateBid(parseBidInput(''), live)).toMatchObject({ code: 'NOT_A_NUMBER' })
+    expect(validateBid(parseBidInput('ten thousand'), live)).toMatchObject({ code: 'NOT_A_NUMBER' })
+    expect(validateBid(parseBidInput('10,000.50'), live)).toMatchObject({ code: 'NOT_WHOLE_DOLLARS' })
+    expect(validateBid(parseBidInput('$10,000'), live)).toEqual({ ok: true })
+  })
+})
+
+describe('hasBidRoom', () => {
+  it('is true without Buy Now and while the minimum is below it', () => {
+    expect(hasBidRoom(state())).toBe(true)
+    expect(hasBidRoom(state({ buy_now_price: 10_001 }))).toBe(true)
+    expect(hasBidRoom(state({ buy_now_price: 10_000 }))).toBe(false)
+  })
+
+  it('is false on lot D-0042 and agrees with quickBids for all 200 vehicles', () => {
+    expect(hasBidRoom(getVehicleById('ddf89062-1b82-4428-8c18-f7406b0300be')!)).toBe(false)
+    for (const v of vehicles) expect(hasBidRoom(v)).toBe(quickBids(v).length > 0)
+  })
+})
+
+describe('after a Buy Now purchase', () => {
+  const bought = state({ current_bid: 20_000, bid_count: 3, buy_now_price: 20_000, purchased: true })
+
+  it('validateBid refuses any bid as NOT_LIVE, even while the auction is live', () => {
+    expect(validateBid(10_000, ctx(bought))).toEqual({
+      ok: false,
+      code: 'NOT_LIVE',
+      message: 'You bought this vehicle with Buy Now, so bidding is closed.',
+    })
+  })
+
+  it('canBuyNow is false even if the Buy Now price were still above the current bid', () => {
+    expect(canBuyNow(bought, 'live')).toBe(false)
+    expect(canBuyNow({ ...bought, current_bid: 15_000 }, 'live')).toBe(false)
+    expect(canBuyNow({ ...bought, current_bid: 15_000, purchased: false }, 'live')).toBe(true)
   })
 })

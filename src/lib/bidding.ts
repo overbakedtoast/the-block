@@ -8,6 +8,8 @@ export interface AuctionState {
   bid_count: number
   reserve_price: number | null
   buy_now_price: number | null
+  /** True once the buyer has used Buy Now; absent means false. Bidding and Buy Now are then closed. */
+  purchased?: boolean
 }
 
 export type BidErrorCode =
@@ -55,12 +57,28 @@ export function quickBids(state: AuctionState): number[] {
   return buyNow === null ? amounts : amounts.filter((amount) => amount < buyNow)
 }
 
+/**
+ * Reads a typed bid: surrounding spaces, a leading "$" and thousands commas are accepted
+ * ("$21,500" -> 21500). Empty or garbage gives NaN (validateBid: NOT_A_NUMBER); decimals are kept,
+ * so "21500.50" reaches validateBid as NOT_WHOLE_DOLLARS instead of being rounded silently.
+ */
+export function parseBidInput(text: string): number {
+  const cleaned = text.trim().replace(/^\$\s*/, '').replace(/,/g, '')
+  return /^-?\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : Number.NaN
+}
+
+/** False when the minimum bid has reached Buy Now, so no bid can be valid and only Buy Now is left. */
+export function hasBidRoom(state: AuctionState): boolean {
+  return state.buy_now_price === null || minNextBid(state) < state.buy_now_price
+}
+
 function fail(code: BidErrorCode, message: string): BidValidation {
   return { ok: false, code, message }
 }
 
-/** Checks in order: live, whole positive dollars, minimum, Buy Now, typo ceiling. Messages never reveal the reserve. */
+/** Checks in order: not purchased, live, whole positive dollars, minimum, Buy Now, typo ceiling. Messages never reveal the reserve. */
 export function validateBid(amount: number, ctx: BidContext): BidValidation {
+  if (ctx.state.purchased) return fail('NOT_LIVE', 'You bought this vehicle with Buy Now, so bidding is closed.')
   if (ctx.status !== 'live') return fail('NOT_LIVE', 'Bidding is only open while the auction is live.')
   if (!Number.isFinite(amount)) return fail('NOT_A_NUMBER', 'Enter a bid amount in dollars.')
   if (amount <= 0) return fail('NOT_POSITIVE', 'Enter a bid greater than $0.')
@@ -90,7 +108,12 @@ export function reserveStatus(currentBid: number | null, reservePrice: number | 
 }
 
 export function canBuyNow(state: AuctionState, status: AuctionStatus): boolean {
-  return state.buy_now_price !== null && status === 'live' && (state.current_bid ?? 0) < state.buy_now_price
+  return (
+    !state.purchased &&
+    state.buy_now_price !== null &&
+    status === 'live' &&
+    (state.current_bid ?? 0) < state.buy_now_price
+  )
 }
 
 /** The state after the buyer's accepted bid. Does not validate; call validateBid first. */

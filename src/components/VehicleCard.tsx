@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { Link } from 'react-router-dom'
 import { reserveStatus, type AuctionState } from '../lib/bidding'
 import { formatCAD, formatKm, vehicleName } from '../lib/format'
-import { displayPrice } from '../lib/inventory'
+import { displayPrice, type BuyerStanding } from '../lib/inventory'
 import type { Vehicle } from '../types/vehicle'
 import GradeBadge from './GradeBadge'
 import ReserveChip from './ReserveChip'
@@ -17,16 +17,25 @@ interface VehicleCardProps {
   endsAt: number
   /** Current inventory query string, handed to the detail page so "Back" can restore the filters. */
   from: string
+  standing: BuyerStanding
+}
+
+/** Any standing other than none means the buyer has a bid here; Buy Now gets its own label. */
+function standingLabel(standing: BuyerStanding): string | null {
+  if (standing === 'none') return null
+  return standing === 'purchased' ? 'Purchased' : 'Your bid'
 }
 
 /**
  * The title link is stretched over the whole card, so the card is one click target with a short
  * accessible name and no nested interactive elements. Memoized on stable props (the vehicle, its
- * state object and fixed timestamps), so the 1s clock re-renders the status chip alone.
+ * state object, fixed timestamps and a standing that only changes with the status), so the 1s clock
+ * re-renders the status chip alone.
  */
-function VehicleCard({ vehicle, state, startsAt, endsAt, from }: VehicleCardProps) {
+function VehicleCard({ vehicle, state, startsAt, endsAt, from, standing }: VehicleCardProps) {
   const name = vehicleName(vehicle)
   const hasBids = state.current_bid !== null
+  const mine = standingLabel(standing)
 
   return (
     <article className="vehicle-card">
@@ -39,7 +48,10 @@ function VehicleCard({ vehicle, state, startsAt, endsAt, from }: VehicleCardProp
         height={600}
       />
       <div className="vehicle-card__body">
-        <StatusChip startsAt={startsAt} endsAt={endsAt} />
+        <div className="vehicle-card__chips">
+          <StatusChip startsAt={startsAt} endsAt={endsAt} />
+          {mine && <span className={`chip vehicle-card__mine vehicle-card__mine--${standing}`}>{mine}</span>}
+        </div>
         <h2 className="vehicle-card__title">
           <Link className="vehicle-card__link" to={`/vehicles/${vehicle.id}`} state={{ from }}>
             {name}

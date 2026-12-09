@@ -45,3 +45,8 @@ export function formatGrade(grade: number): string {
 export function vehicleName(vehicle: Pick<Vehicle, 'year' | 'make' | 'model' | 'trim'>): string {
   return `${vehicle.year} ${vehicle.make} ${vehicle.model} ${vehicle.trim}`
 }
+
+/** Date and time in en-CA, e.g. "Dec 8, 2026, 3:30 p.m.". timeZone defaults to the browser's. */
+export function formatDateTime(value: string | number, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
+}

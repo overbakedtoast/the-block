@@ -90,6 +90,15 @@ describe('bids', () => {
     }
   })
 
+  it('keeps records with kind bid or buy_now, or none, and drops an unknown kind', () => {
+    const store = createMemoryStore()
+    const legacy = bid('a', 100)
+    const tagged = { ...bid('a', 200), kind: 'bid' }
+    const bought = { ...bid('a', 300), kind: 'buy_now' }
+    store.setItem(`${KEY_PREFIX}bids`, JSON.stringify([legacy, tagged, bought, { ...bid('a', 400), kind: 'offer' }]))
+    expect(getAllBids(store)).toEqual([legacy, tagged, bought])
+  })
+
   it('keeps unrecognised entries when appending', () => {
     const store = createMemoryStore()
     const unknown = { vehicleId: 'a', amount: 100, note: 'from a newer version' }

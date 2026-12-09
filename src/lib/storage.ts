@@ -11,11 +11,16 @@ export interface AuctionAnchor {
   createdAt: number
 }
 
+/** A bid, or a Buy Now purchase (whose amount is the Buy Now price). */
+export type BidKind = 'bid' | 'buy_now'
+
 export interface BidRecord {
   vehicleId: string
   amount: number
   /** ISO 8601 timestamp. */
   placedAt: string
+  /** Absent means 'bid', so records stored before Buy Now existed stay valid. */
+  kind?: BidKind
 }
 
 export const KEY_PREFIX = 'theblock:v1:'
@@ -91,8 +96,13 @@ function isAnchor(value: unknown): value is AuctionAnchor {
 
 function isBidRecord(value: unknown): value is BidRecord {
   if (typeof value !== 'object' || value === null) return false
-  const { vehicleId, amount, placedAt } = value as Record<string, unknown>
-  return typeof vehicleId === 'string' && Number.isFinite(amount) && typeof placedAt === 'string'
+  const { vehicleId, amount, placedAt, kind } = value as Record<string, unknown>
+  return (
+    typeof vehicleId === 'string' &&
+    Number.isFinite(amount) &&
+    typeof placedAt === 'string' &&
+    (kind === undefined || kind === 'bid' || kind === 'buy_now')
+  )
 }
 
 /** The stored anchor, or null when missing or malformed. */

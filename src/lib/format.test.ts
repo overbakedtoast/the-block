@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCAD, formatCountdown, formatGrade, formatKm, vehicleName } from './format'
+import { formatCAD, formatCountdown, formatDateTime, formatGrade, formatKm, vehicleName } from './format'
 
 describe('formatCAD', () => {
   it('formats whole dollars with a $ sign and grouping', () => {
@@ -47,5 +47,13 @@ describe('formatGrade', () => {
 describe('vehicleName', () => {
   it('joins year, make, model and trim', () => {
     expect(vehicleName({ year: 2025, make: 'Mazda', model: 'CX-5', trim: 'GT' })).toBe('2025 Mazda CX-5 GT')
+  })
+})
+
+describe('formatDateTime', () => {
+  it('formats an ISO timestamp or epoch ms as an en-CA date and time', () => {
+    const iso = '2026-12-08T15:30:00.000Z'
+    expect(formatDateTime(iso, 'UTC')).toMatch(/^Dec 8, 2026, 3:30\sp\.m\.$/)
+    expect(formatDateTime(Date.parse(iso), 'UTC')).toBe(formatDateTime(iso, 'UTC'))
   })
 })

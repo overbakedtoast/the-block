@@ -1,13 +1,14 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, type InitialEntry } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { vehicles } from '../data/vehicles'
 import { AuctionClockProvider } from '../hooks/useAuctionClock'
-import { minNextBid } from '../lib/bidding'
-import { formatCAD, formatKm, vehicleName } from '../lib/format'
+import { AUCTION_DURATION_MS, HOUR_MS, parseAuctionStart } from '../lib/auctionTime'
+import { hasBidRoom, incrementFor, minNextBid, quickBids } from '../lib/bidding'
+import { formatCAD, formatDateTime, formatKm, vehicleName } from '../lib/format'
 import { deriveAuctionState } from '../lib/inventory'
-import { addBid, clearBids } from '../lib/storage'
+import { addBid, clearBids, clearDemoData, getAllBids, setAnchor } from '../lib/storage'
 import type { Vehicle } from '../types/vehicle'
 import InventoryPage from './InventoryPage'
 import VehicleDetailPage from './VehicleDetailPage'
@@ -31,6 +32,21 @@ const pick = (predicate: (v: Vehicle) => boolean) => {
 }
 const shownPrice = (v: Vehicle) => v.current_bid ?? v.starting_bid
 
+/**
+ * Stores a time anchor that puts `vehicle` at a chosen point in its auction, so a test can use any
+ * real lot. msFromEnd > 0: live with that long left; < 0: ended that long ago. The clock provider
+ * reuses the anchor because it was created just now.
+ */
+function anchorAt(vehicle: Vehicle, msFromEnd: number) {
+  const now = Date.now()
+  setAnchor({ offsetMs: now + msFromEnd - AUCTION_DURATION_MS - parseAuctionStart(vehicle.auction_start), createdAt: now })
+}
+const liveFor = (vehicle: Vehicle, msLeft = HOUR_MS) => anchorAt(vehicle, msLeft)
+const endedAgo = (vehicle: Vehicle, ms = HOUR_MS) => anchorAt(vehicle, -ms)
+const startsIn = (vehicle: Vehicle, ms = HOUR_MS) => anchorAt(vehicle, AUCTION_DURATION_MS + ms)
+
+const LOT_D0042 = 'ddf89062-1b82-4428-8c18-f7406b0300be'
+
 let scrollTo: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
@@ -38,7 +54,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   scrollTo.mockRestore()
-  clearBids()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  clearDemoData()
 })
 
 describe('VehicleDetailPage', () => {
@@ -181,8 +199,9 @@ describe('VehicleDetailPage', () => {
     expect(seller).toHaveTextContent(`${vehicle.city}, ${vehicle.province}`)
   })
 
-  it('summarizes the auction with the Buy Now price when there is one', () => {
-    const vehicle = pick((v) => v.buy_now_price !== null && v.current_bid !== null)
+  it('summarizes a live auction with the Buy Now price when there is one', () => {
+    const vehicle = pick((v) => v.buy_now_price !== null && v.current_bid !== null && hasBidRoom(v))
+    liveFor(vehicle)
     renderDetail(`/vehicles/${vehicle.id}`)
     const summary = screen.getByRole('region', { name: 'Auction' })
 
@@ -190,8 +209,11 @@ describe('VehicleDetailPage', () => {
     expect(summary).toHaveTextContent(formatCAD(vehicle.current_bid!))
     expect(summary).toHaveTextContent(`${vehicle.bid_count} ${vehicle.bid_count === 1 ? 'bid' : 'bids'}`)
     expect(summary).toHaveTextContent(`Buy Now ${formatCAD(vehicle.buy_now_price!)}`)
-    expect(within(summary).getByText(/^(Live · Ends in|Starts in|Ended)/)).toBeInTheDocument()
+    expect(within(summary).getByText(/^Live · Ends in/)).toBeInTheDocument()
     expect(within(summary).getByText(/^(Reserve met|Reserve not met|No reserve)$/)).toBeInTheDocument()
+    const min = minNextBid(vehicle)
+    expect(summary).toHaveTextContent(`Minimum bid${formatCAD(min)}`)
+    expect(summary).toHaveTextContent(`Bid increment${formatCAD(incrementFor(min))}`)
   })
 
   it('shows the starting bid and no Buy Now line when there are no bids and no Buy Now price', () => {
@@ -208,6 +230,7 @@ describe('VehicleDetailPage', () => {
     const vehicle = pick((v) => v.reserve_price !== null && (v.current_bid ?? 0) < v.reserve_price)
     const amount = Math.max(vehicle.reserve_price!, minNextBid(deriveAuctionState(vehicle, [])))
     expect(addBid({ vehicleId: vehicle.id, amount, placedAt: '2026-12-08T15:30:00.000Z' })).toBe(true)
+    liveFor(vehicle)
 
     renderDetail(`/vehicles/${vehicle.id}`)
     const summary = screen.getByRole('region', { name: 'Auction' })
@@ -261,5 +284,317 @@ describe('VehicleDetailPage', () => {
   it('shows the not-found page for an unknown id', () => {
     renderDetail('/vehicles/not-a-real-id')
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('Bid panel', () => {
+  const panel = () => screen.getByRole('region', { name: 'Auction' })
+  const bidCount = (n: number) => `${n} ${n === 1 ? 'bid' : 'bids'}`
+  const bidInput = () => screen.getByLabelText('Your bid (CAD)')
+  // Live lots with a current bid, room below any Buy Now, and a reserve above every quick bid.
+  const withReserveLeft = pick(
+    (v) => v.current_bid !== null && v.reserve_price !== null && v.buy_now_price === null && v.reserve_price > quickBids(v)[2],
+  )
+  const withBuyNowRoom = pick((v) => v.buy_now_price !== null && v.current_bid === null && hasBidRoom(v))
+
+  it('places a quick bid through the confirm step and updates the panel at once', async () => {
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    const amount = quickBids(vehicle)[1]
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(panel()).toHaveTextContent(`Current bid${formatCAD(vehicle.current_bid!)}`)
+    expect(screen.queryByText("You're the high bidder")).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Your bids' })).not.toBeInTheDocument()
+
+    const trigger = screen.getByRole('button', { name: `Bid ${formatCAD(amount)}` })
+    await user.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Confirm your bid' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(dialog).toHaveAccessibleDescription(
+      `Place bid of ${formatCAD(amount)} CAD on ${vehicleName(vehicle)}, Lot ${vehicle.lot}?`,
+    )
+    expect(dialog).toHaveFocus()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(panel()).toHaveTextContent(`Current bid${formatCAD(amount)}`)
+    expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count + 1))
+    expect(screen.getByText("You're the high bidder")).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(`Bid placed: ${formatCAD(amount)}`)
+    expect(within(panel()).getByText('Reserve not met')).toBeInTheDocument()
+
+    const stored = getAllBids()
+    expect(stored).toEqual([{ vehicleId: vehicle.id, amount, placedAt: expect.any(String), kind: 'bid' }])
+    const history = screen.getByRole('heading', { name: 'Your bids' }).parentElement!
+    expect(within(history).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(history).getByRole('listitem')).toHaveTextContent(
+      `${formatCAD(amount)}${formatDateTime(stored[0].placedAt)}`,
+    )
+    // The next minimum moves up from the new bid.
+    const next = minNextBid({ ...vehicle, current_bid: amount })
+    expect(panel()).toHaveTextContent(`Minimum bid${formatCAD(next)}`)
+    expect(screen.getAllByRole('button', { name: /^Bid / })[0]).toHaveAccessibleName(`Bid ${formatCAD(next)}`)
+  })
+
+  it('lists the history newest first, labelling a Buy Now record', () => {
+    const vehicle = withBuyNowRoom
+    liveFor(vehicle)
+    addBid({ vehicleId: vehicle.id, amount: vehicle.starting_bid, placedAt: '2026-12-08T15:00:00.000Z' })
+    addBid({ vehicleId: vehicle.id, amount: vehicle.buy_now_price!, placedAt: '2026-12-08T16:00:00.000Z', kind: 'buy_now' })
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    const rows = within(screen.getByRole('heading', { name: 'Your bids' }).parentElement!).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `${formatCAD(vehicle.buy_now_price!)}Buy Now${formatDateTime('2026-12-08T16:00:00.000Z')}`,
+      `${formatCAD(vehicle.starting_bid)}${formatDateTime('2026-12-08T15:00:00.000Z')}`,
+    ])
+  })
+
+  it.each([
+    ['Cancel', async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', async (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+  ])('saves nothing when the dialog is closed with %s, and returns focus to the trigger', async (_, close) => {
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    const trigger = screen.getAllByRole('button', { name: /^Bid / })[0]
+    await user.click(trigger)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await close(user)
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(getAllBids()).toEqual([])
+    expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count))
+    expect(screen.queryByText("You're the high bidder")).not.toBeInTheDocument()
+  })
+
+  it('keeps Tab inside the open dialog', async () => {
+    const user = userEvent.setup()
+    liveFor(withReserveLeft)
+    renderDetail(`/vehicles/${withReserveLeft.id}`)
+    await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+    const dialog = screen.getByRole('dialog')
+
+    await user.tab()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.tab()
+    expect(within(dialog).getByRole('button', { name: 'Confirm' })).toHaveFocus()
+    await user.tab()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(within(dialog).getByRole('button', { name: 'Confirm' })).toHaveFocus()
+  })
+
+  it('shows an inline error for unreadable input, opens no dialog, and clears the error on edit', async () => {
+    const user = userEvent.setup()
+    liveFor(withReserveLeft)
+    renderDetail(`/vehicles/${withReserveLeft.id}`)
+
+    expect(bidInput()).toHaveAttribute('inputmode', 'numeric')
+    await user.type(bidInput(), 'abc')
+    await user.click(screen.getByRole('button', { name: 'Place bid' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(bidInput()).toHaveAttribute('aria-invalid', 'true')
+    expect(bidInput()).toHaveAccessibleDescription('Enter a bid amount in dollars.')
+
+    await user.type(bidInput(), '1')
+    expect(bidInput()).toHaveAttribute('aria-invalid', 'false')
+    expect(bidInput()).not.toHaveAccessibleDescription()
+    expect(screen.queryByText('Enter a bid amount in dollars.')).not.toBeInTheDocument()
+  })
+
+  it('explains below-minimum, at-or-above-Buy-Now and cents errors inline', async () => {
+    const user = userEvent.setup()
+    const vehicle = withBuyNowRoom
+    const min = minNextBid(vehicle)
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+    const submit = async (text: string) => {
+      await user.clear(bidInput())
+      await user.type(bidInput(), text)
+      await user.click(screen.getByRole('button', { name: 'Place bid' }))
+    }
+
+    await submit(String(min - 1))
+    expect(bidInput()).toHaveAccessibleDescription(`The minimum bid is ${formatCAD(min)}.`)
+    await submit(formatCAD(vehicle.buy_now_price!))
+    expect(bidInput()).toHaveAccessibleDescription(
+      `That's at or above the Buy Now price of ${formatCAD(vehicle.buy_now_price!)} - use Buy Now instead.`,
+    )
+    await submit(`${min}.50`)
+    expect(bidInput()).toHaveAccessibleDescription('Bids must be a whole-dollar amount, with no cents.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getAllBids()).toEqual([])
+  })
+
+  it('accepts a typed amount with $ and commas, confirms it and clears the input', async () => {
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    const amount = minNextBid(vehicle) + 1
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    await user.type(bidInput(), `${formatCAD(amount)}{Enter}`)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveAccessibleDescription(
+      `Place bid of ${formatCAD(amount)} CAD on ${vehicleName(vehicle)}, Lot ${vehicle.lot}?`,
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(bidInput()).toHaveValue('')
+    expect(getAllBids().map((bid) => bid.amount)).toEqual([amount])
+    expect(panel()).toHaveTextContent(`Current bid${formatCAD(amount)}`)
+  })
+
+  it('rejects the bid on Confirm when the auction ends while the dialog is open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    liveFor(vehicle, 5_000)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+    act(() => {
+      vi.advanceTimersByTime(6_000)
+    })
+    expect(within(panel()).getByText('Ended')).toBeInTheDocument()
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Bidding is only open while the auction is live.')
+    expect(getAllBids()).toEqual([])
+    expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count))
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+  })
+
+  it('shows an error and changes nothing when the bid cannot be saved', async () => {
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+    await user.type(bidInput(), String(minNextBid(vehicle)))
+    await user.click(screen.getByRole('button', { name: 'Place bid' }))
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save your bid, try again.")
+    expect(getAllBids()).toEqual([])
+    expect(panel()).toHaveTextContent(`Current bid${formatCAD(vehicle.current_bid!)}`)
+    expect(panel()).toHaveTextContent(bidCount(vehicle.bid_count))
+    expect(screen.queryByText("You're the high bidder")).not.toBeInTheDocument()
+    expect(bidInput()).toHaveValue(String(minNextBid(vehicle)))
+    expect(screen.getByRole('status')).toHaveTextContent('')
+  })
+
+  it('offers only Buy Now on lot D-0042, and buying it closes the auction for the buyer', async () => {
+    const user = userEvent.setup()
+    const vehicle = vehicles.find((v) => v.id === LOT_D0042)!
+    expect(vehicle).toMatchObject({ lot: 'D-0042', current_bid: 32_500, buy_now_price: 33_000 })
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(screen.queryByRole('button', { name: /^Bid / })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+    expect(panel()).toHaveTextContent('Buy Now is the only way to win this vehicle')
+
+    const buyNow = screen.getByRole('button', { name: 'Buy now' })
+    await user.click(buyNow)
+    const dialog = screen.getByRole('dialog', { name: 'Confirm Buy Now' })
+    expect(dialog).toHaveAccessibleDescription('Buy now for $33,000 CAD? This ends the auction for you.')
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByText('You bought this vehicle for $33,000', { ignore: '[role="status"]' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('You bought this vehicle for $33,000')
+    expect(panel()).toHaveTextContent(`Final price$33,000${bidCount(vehicle.bid_count + 1)}`)
+    expect(screen.queryByRole('button', { name: 'Buy now' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+    expect(getAllBids()).toEqual([
+      { vehicleId: vehicle.id, amount: 33_000, placedAt: expect.any(String), kind: 'buy_now' },
+    ])
+  })
+
+  it('shows the final price and no form or Buy Now once ended (lot D-0042 under the default anchor)', () => {
+    const vehicle = vehicles.find((v) => v.id === LOT_D0042)!
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(within(panel()).getByText('Ended')).toBeInTheDocument()
+    expect(panel()).toHaveTextContent('Final price$32,500')
+    expect(screen.queryByRole('button', { name: 'Buy now' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Quick bids' })).not.toBeInTheDocument()
+  })
+
+  it('says when bidding opens on an upcoming lot and shows no form', () => {
+    const vehicle = withBuyNowRoom
+    startsIn(vehicle, 2 * HOUR_MS)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(panel()).toHaveTextContent(/Bidding opens in (2h 0m|1h 59m)/)
+    expect(screen.queryByLabelText('Your bid (CAD)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Buy now' })).not.toBeInTheDocument()
+  })
+
+  it('tells the buyer they won once an auction they lead ends with no reserve', () => {
+    const vehicle = pick((v) => v.reserve_price === null && v.buy_now_price === null)
+    addBid({ vehicleId: vehicle.id, amount: minNextBid(vehicle), placedAt: '2026-12-08T15:00:00.000Z' })
+    endedAgo(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(screen.getByText('You won this auction')).toBeInTheDocument()
+    expect(within(panel()).getByText('No reserve')).toBeInTheDocument()
+  })
+
+  it('tells the buyer when an auction they lead ends below the reserve', () => {
+    const vehicle = withReserveLeft
+    addBid({ vehicleId: vehicle.id, amount: minNextBid(vehicle), placedAt: '2026-12-08T15:00:00.000Z' })
+    endedAgo(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+
+    expect(screen.getByText('Auction ended. Reserve not met; the seller may contact you')).toBeInTheDocument()
+  })
+
+  it('never puts the reserve amount in the panel, its attributes or the confirm dialog', async () => {
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    liveFor(vehicle)
+    renderDetail(`/vehicles/${vehicle.id}`)
+    await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+
+    const html = panel().outerHTML
+    expect(html).not.toContain(formatCAD(vehicle.reserve_price!))
+    expect(html).not.toContain(String(vehicle.reserve_price))
+  })
+
+  it('marks the card "Your bid" in the inventory after a bid', async () => {
+    const user = userEvent.setup()
+    const vehicle = withReserveLeft
+    liveFor(vehicle)
+    render(
+      <MemoryRouter initialEntries={[`/?q=${vehicle.lot}`]} useTransitions={false}>
+        <AuctionClockProvider>
+          <Routes>
+            <Route path="/" element={<InventoryPage />} />
+            <Route path="/vehicles/:id" element={<VehicleDetailPage />} />
+          </Routes>
+        </AuctionClockProvider>
+      </MemoryRouter>,
+    )
+    expect(within(screen.getByRole('article')).queryByText('Your bid')).not.toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('article')).getByRole('link'))
+    await user.click(screen.getAllByRole('button', { name: /^Bid / })[0])
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await user.click(screen.getByRole('link', { name: 'Back to results' }))
+
+    expect(within(screen.getByRole('article')).getByText('Your bid')).toBeInTheDocument()
   })
 })

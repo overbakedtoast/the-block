@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import AuctionSummary from '../components/AuctionSummary'
+import BidPanel from '../components/BidPanel'
 import ConditionSection from '../components/ConditionSection'
 import Gallery from '../components/Gallery'
 import SellerCard from '../components/SellerCard'
@@ -10,8 +10,6 @@ import { getVehicleById } from '../data/vehicles'
 import { useAuctionClock } from '../hooks/useAuctionClock'
 import { getAuctionTiming } from '../lib/auctionTime'
 import { vehicleName } from '../lib/format'
-import { deriveAuctionState } from '../lib/inventory'
-import { getAllBids } from '../lib/storage'
 import type { Vehicle } from '../types/vehicle'
 import NotFound from './NotFound'
 import './VehicleDetailPage.css'
@@ -48,7 +46,6 @@ function HeaderStatus({ vehicle }: { vehicle: Vehicle }) {
 
 function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
   const name = vehicleName(vehicle)
-  const state = useMemo(() => deriveAuctionState(vehicle, getAllBids()), [vehicle])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -65,7 +62,7 @@ function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
   return (
     <main className="page detail">
       <BackLink />
-      {/* Three blocks in reading order, so on mobile the summary follows the header and photos. */}
+      {/* Three blocks in reading order, so on mobile the bid panel follows the header and photos. */}
       <div className="detail__layout">
         <div className="detail__top">
           <header className="detail__header">
@@ -79,7 +76,7 @@ function VehicleDetail({ vehicle }: { vehicle: Vehicle }) {
           <Gallery images={vehicle.images} name={name} />
         </div>
         <div className="detail__summary">
-          <AuctionSummary vehicle={vehicle} state={state} />
+          <BidPanel vehicle={vehicle} />
         </div>
         <div className="detail__rest">
           <SpecsTable vehicle={vehicle} />

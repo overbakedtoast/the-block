@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { vehicles } from '../data/vehicles'
 import { computeOffsetMs } from './auctionTime'
+import { canBuyNow, minNextBid, validateBid } from './bidding'
 import {
   AUCTION_STATUSES,
   DEFAULT_FILTERS,
   buildRows,
+  buyerStanding,
   countActiveFilters,
   deriveAuctionState,
   displayPrice,
@@ -125,6 +127,78 @@ describe('deriveAuctionState', () => {
       current_bid: unbid.starting_bid,
       bid_count: 1,
     })
+  })
+})
+
+describe('deriveAuctionState with Buy Now and legacy records', () => {
+  const lot = vehicles.find((v) => v.buy_now_price !== null && v.current_bid !== null)!
+
+  it('treats a buy_now record as a bid at the Buy Now price and marks the vehicle purchased', () => {
+    const records: BidRecord[] = [
+      bid(lot.id, minNextBid(lot)),
+      { ...bid(lot.id, lot.buy_now_price!), kind: 'buy_now' },
+    ]
+    expect(deriveAuctionState(lot, records)).toMatchObject({
+      current_bid: lot.buy_now_price,
+      bid_count: lot.bid_count + 2,
+      purchased: true,
+    })
+  })
+
+  it('uses the Buy Now price, not the stored amount, for a buy_now record', () => {
+    const state = deriveAuctionState(lot, [{ ...bid(lot.id, 1), kind: 'buy_now' }])
+    expect(state.current_bid).toBe(lot.buy_now_price)
+  })
+
+  it('reads records without a kind, and kind "bid", as plain bids', () => {
+    const legacy = deriveAuctionState(lot, [bid(lot.id, minNextBid(lot))])
+    const tagged = deriveAuctionState(lot, [{ ...bid(lot.id, minNextBid(lot)), kind: 'bid' }])
+    expect(legacy).toEqual(tagged)
+    expect(legacy).toMatchObject({ current_bid: minNextBid(lot), bid_count: lot.bid_count + 1, purchased: false })
+  })
+
+  it('closes bidding and Buy Now once purchased', () => {
+    const state = deriveAuctionState(lot, [{ ...bid(lot.id, lot.buy_now_price!), kind: 'buy_now' }])
+    expect(canBuyNow(state, 'live')).toBe(false)
+    expect(validateBid(minNextBid(state), { state, status: 'live' })).toMatchObject({ ok: false, code: 'NOT_LIVE' })
+    const unbought = deriveAuctionState(lot, [])
+    expect(canBuyNow(unbought, 'live')).toBe(true)
+  })
+})
+
+describe('buyerStanding', () => {
+  const noReserve = vehicles.find((v) => v.reserve_price === null && v.buy_now_price === null)!
+  const highReserve = vehicles.find((v) => v.reserve_price !== null && v.reserve_price > minNextBid(v))!
+  const withBuyNow = vehicles.find((v) => v.buy_now_price !== null && v.current_bid === null)!
+
+  it('is none without bids of the buyer on this vehicle', () => {
+    expect(buyerStanding(noReserve, [], 'live')).toBe('none')
+    expect(buyerStanding(noReserve, [bid('other', 999_999)], 'ended')).toBe('none')
+  })
+
+  it('is high_bidder while live when the buyer holds the current bid', () => {
+    expect(buyerStanding(highReserve, [bid(highReserve.id, minNextBid(highReserve))], 'live')).toBe('high_bidder')
+  })
+
+  it('is won once ended with no reserve, or with the reserve met', () => {
+    expect(buyerStanding(noReserve, [bid(noReserve.id, minNextBid(noReserve))], 'ended')).toBe('won')
+    expect(buyerStanding(highReserve, [bid(highReserve.id, highReserve.reserve_price!)], 'ended')).toBe('won')
+  })
+
+  it('is ended_reserve_not_met once ended below the reserve', () => {
+    expect(buyerStanding(highReserve, [bid(highReserve.id, minNextBid(highReserve))], 'ended')).toBe(
+      'ended_reserve_not_met',
+    )
+  })
+
+  it('is purchased after Buy Now, whatever the status', () => {
+    const records: BidRecord[] = [{ ...bid(withBuyNow.id, withBuyNow.buy_now_price!), kind: 'buy_now' }]
+    for (const status of ['live', 'ended'] as const) expect(buyerStanding(withBuyNow, records, status)).toBe('purchased')
+  })
+
+  it("is none when the buyer's stored bid is below the data's current bid", () => {
+    const bidOn = vehicles.find((v) => v.current_bid !== null)!
+    expect(buyerStanding(bidOn, [bid(bidOn.id, 1)], 'live')).toBe('none')
   })
 })
 

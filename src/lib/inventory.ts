@@ -1,6 +1,6 @@
 import { BODY_STYLES, TITLE_STATUSES, type BodyStyle, type TitleStatus, type Vehicle } from '../types/vehicle'
 import { getAuctionTiming, type AuctionStatus, type AuctionTiming } from './auctionTime'
-import type { AuctionState } from './bidding'
+import { reserveStatus, type AuctionState } from './bidding'
 import type { BidRecord } from './storage'
 
 export const AUCTION_STATUSES = ['live', 'upcoming', 'ended'] as const satisfies readonly AuctionStatus[]
@@ -131,10 +131,15 @@ export function countActiveFilters(filters: Filters): number {
   )
 }
 
-/** The vehicle's auction state with the buyer's own bids applied on top. */
+const isBuyNow = (bid: BidRecord) => bid.kind === 'buy_now'
+
+/**
+ * The vehicle's auction state with the buyer's own bids applied on top. A Buy Now record counts as
+ * one more bid at the Buy Now price and marks the vehicle purchased. Records without a kind are bids.
+ */
 export function deriveAuctionState(vehicle: Vehicle, myBids: readonly BidRecord[]): AuctionState {
   const mine = myBids.filter((bid) => bid.vehicleId === vehicle.id)
-  const amounts = mine.map((bid) => bid.amount)
+  const amounts = mine.map((bid) => (isBuyNow(bid) ? (vehicle.buy_now_price ?? bid.amount) : bid.amount))
   if (vehicle.current_bid !== null) amounts.push(vehicle.current_bid)
   return {
     starting_bid: vehicle.starting_bid,
@@ -142,7 +147,26 @@ export function deriveAuctionState(vehicle: Vehicle, myBids: readonly BidRecord[
     bid_count: vehicle.bid_count + mine.length,
     reserve_price: vehicle.reserve_price,
     buy_now_price: vehicle.buy_now_price,
+    purchased: mine.some(isBuyNow),
   }
+}
+
+/**
+ * Where the buyer stands on one vehicle. There is no 'outbid': outbid simulation was cut and the
+ * data never bids again, so once the buyer's bid is accepted it stays the high bid.
+ */
+export type BuyerStanding = 'none' | 'high_bidder' | 'won' | 'ended_reserve_not_met' | 'purchased'
+
+export function buyerStanding(vehicle: Vehicle, myBids: readonly BidRecord[], status: AuctionStatus): BuyerStanding {
+  const mine = myBids.filter((bid) => bid.vehicleId === vehicle.id)
+  if (mine.length === 0) return 'none'
+  if (mine.some(isBuyNow)) return 'purchased'
+  const state = deriveAuctionState(vehicle, mine)
+  // Only reachable through a stored record below the data's bid, which validateBid never accepts.
+  if (Math.max(...mine.map((bid) => bid.amount)) !== state.current_bid) return 'none'
+  // Bids are only accepted while live, so 'upcoming' never holds a bid of the buyer's.
+  if (status !== 'ended') return 'high_bidder'
+  return reserveStatus(state.current_bid, state.reserve_price) === 'not_met' ? 'ended_reserve_not_met' : 'won'
 }
 
 /**

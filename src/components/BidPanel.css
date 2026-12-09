@@ -1,0 +1,204 @@
+.bid-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.bid-panel > * {
+  max-width: 100%;
+}
+
+.bid-panel__price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+
+.bid-panel__label {
+  width: 100%;
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.bid-panel__amount {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.bid-panel__bids {
+  color: var(--color-text-muted);
+}
+
+.bid-panel__standing,
+.bid-panel__alert {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-weight: 600;
+}
+
+.bid-panel__standing--success {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.bid-panel__standing--neutral {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.bid-panel__alert {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.bid-panel__note {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.bid-panel__facts {
+  display: flex;
+  gap: var(--space-5);
+  width: 100%;
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.bid-panel__facts dt {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.bid-panel__facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.bid-panel__quick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.bid-panel__quick-button,
+.bid-panel__form .button,
+.bid-panel__buy-now-button {
+  min-height: 44px;
+}
+
+.bid-panel__quick-button {
+  padding-inline: var(--space-2);
+  font-weight: 600;
+}
+
+.bid-panel__form {
+  width: 100%;
+}
+
+.bid-panel__input-label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-weight: 600;
+}
+
+.bid-panel__form-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.bid-panel__form-row .input {
+  flex: 1;
+  min-height: 44px;
+}
+
+.bid-panel__form-row .input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.bid-panel__error {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-danger);
+}
+
+.bid-panel__buy-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.bid-panel__buy-now p {
+  margin: 0;
+}
+
+.bid-panel__buy-now-button {
+  border-color: var(--color-success);
+  background: var(--color-success);
+  color: var(--color-grey-0);
+  font-weight: 600;
+}
+
+.bid-panel__buy-now-button:hover {
+  background: var(--color-success);
+  filter: brightness(0.9);
+}
+
+.bid-panel__history {
+  width: 100%;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.bid-panel__history-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+}
+
+.bid-panel__history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bid-panel__history-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.bid-panel__history-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.bid-panel__history-list time {
+  color: var(--color-text-muted);
+}

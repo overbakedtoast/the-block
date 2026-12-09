@@ -9,6 +9,7 @@ import { useAuctionClock } from '../hooks/useAuctionClock'
 import {
   DEFAULT_FILTERS,
   buildRows,
+  buyerStanding,
   countActiveFilters,
   deriveAuctionState,
   filterVehicles,
@@ -104,6 +105,7 @@ export default function InventoryPage() {
                     startsAt={row.timing.startsAt}
                     endsAt={row.timing.endsAt}
                     from={search}
+                    standing={buyerStanding(row.vehicle, myBids, row.timing.status)}
                   />
                 </li>
               ))}

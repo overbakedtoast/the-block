@@ -38,6 +38,22 @@
   padding: var(--space-4);
 }
 
+.vehicle-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.vehicle-card__mine {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.vehicle-card__mine--purchased {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
 .vehicle-card__title {
   margin: 0;
   font-size: var(--font-size-md);
