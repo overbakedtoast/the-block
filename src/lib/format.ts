@@ -1,3 +1,5 @@
+import type { Vehicle } from '../types/vehicle'
+
 const cadFormatter = new Intl.NumberFormat('en-CA', {
   style: 'currency',
   currency: 'CAD',
@@ -37,4 +39,9 @@ export function formatCountdown(ms: number): string {
 /** Condition grade out of 5, e.g. "3.8 / 5". */
 export function formatGrade(grade: number): string {
   return `${grade.toFixed(1)} / 5`
+}
+
+/** Display name, e.g. "2025 Mazda CX-5 GT". */
+export function vehicleName(vehicle: Pick<Vehicle, 'year' | 'make' | 'model' | 'trim'>): string {
+  return `${vehicle.year} ${vehicle.make} ${vehicle.model} ${vehicle.trim}`
 }

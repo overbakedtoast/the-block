@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { vehicles } from '../data/vehicles'
-import { gradeBand } from './grade'
+import { gradeBand, gradeDescription } from './grade'
 
 describe('gradeBand', () => {
   it.each([
@@ -18,5 +18,18 @@ describe('gradeBand', () => {
     expect(grades.has(4)).toBe(true)
     expect(gradeBand(vehicles.find((v) => v.condition_grade === 3)!.condition_grade)).toBe('fair')
     expect(gradeBand(vehicles.find((v) => v.condition_grade === 4)!.condition_grade)).toBe('good')
+  })
+})
+
+describe('gradeDescription', () => {
+  it('gives one sentence per band, switching at the band edges', () => {
+    const good = gradeDescription(4.0)
+    const fair = gradeDescription(3.0)
+    const poor = gradeDescription(2.9)
+    expect(new Set([good, fair, poor]).size).toBe(3)
+    expect(gradeDescription(5.0)).toBe(good)
+    expect(gradeDescription(3.9)).toBe(fair)
+    expect(gradeDescription(1.2)).toBe(poor)
+    for (const sentence of [good, fair, poor]) expect(sentence).toMatch(/^[A-Z][^.]*\.$/)
   })
 })

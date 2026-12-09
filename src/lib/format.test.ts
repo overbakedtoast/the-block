@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCAD, formatCountdown, formatGrade, formatKm } from './format'
+import { formatCAD, formatCountdown, formatGrade, formatKm, vehicleName } from './format'
 
 describe('formatCAD', () => {
   it('formats whole dollars with a $ sign and grouping', () => {
@@ -41,5 +41,11 @@ describe('formatGrade', () => {
   it('shows one decimal out of 5', () => {
     expect(formatGrade(3.8)).toBe('3.8 / 5')
     expect(formatGrade(4)).toBe('4.0 / 5')
+  })
+})
+
+describe('vehicleName', () => {
+  it('joins year, make, model and trim', () => {
+    expect(vehicleName({ year: 2025, make: 'Mazda', model: 'CX-5', trim: 'GT' })).toBe('2025 Mazda CX-5 GT')
   })
 })

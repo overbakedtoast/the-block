@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { Link } from 'react-router-dom'
 import { reserveStatus, type AuctionState } from '../lib/bidding'
-import { formatCAD, formatKm } from '../lib/format'
+import { formatCAD, formatKm, vehicleName } from '../lib/format'
 import { displayPrice } from '../lib/inventory'
 import type { Vehicle } from '../types/vehicle'
 import GradeBadge from './GradeBadge'
@@ -25,7 +25,7 @@ interface VehicleCardProps {
  * state object and fixed timestamps), so the 1s clock re-renders the status chip alone.
  */
 function VehicleCard({ vehicle, state, startsAt, endsAt, from }: VehicleCardProps) {
-  const name = `${vehicle.year} ${vehicle.make} ${vehicle.model} ${vehicle.trim}`
+  const name = vehicleName(vehicle)
   const hasBids = state.current_bid !== null
 
   return (

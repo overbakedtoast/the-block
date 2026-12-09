@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { describe, expect, it } from 'vitest'
 import { vehicles } from '../data/vehicles'
 import { AuctionClockProvider } from '../hooks/useAuctionClock'
-import { formatCAD } from '../lib/format'
+import { formatCAD, vehicleName } from '../lib/format'
 import InventoryPage from './InventoryPage'
 
 function LocationProbe() {
@@ -146,7 +146,7 @@ describe('InventoryPage', () => {
       expect(href).toMatch(/^\/vehicles\/[^/?#]+$/)
       const vehicle = vehicles.find((v) => href === `/vehicles/${v.id}`)!
       expect(vehicle).toBeDefined()
-      expect(link).toHaveTextContent(`${vehicle.year} ${vehicle.make} ${vehicle.model}`)
+      expect(link).toHaveTextContent(vehicleName(vehicle))
       // A reserve equal to the card's own displayed price cannot be told apart from it, so skip those.
       const shown = vehicle.current_bid ?? vehicle.starting_bid
       if (vehicle.reserve_price === null || vehicle.reserve_price === shown) continue

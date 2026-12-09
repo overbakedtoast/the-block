@@ -1,0 +1,111 @@
+.gallery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-radius: var(--radius-lg);
+}
+
+.gallery__stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--color-grey-100);
+}
+
+.gallery__image {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.gallery__nav {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(21 26 33 / 60%);
+  color: var(--color-grey-0);
+  font-size: var(--font-size-xl);
+  line-height: 1;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.gallery__nav:hover {
+  background: rgb(21 26 33 / 80%);
+}
+
+.gallery__nav--prev {
+  left: var(--space-2);
+}
+
+.gallery__nav--next {
+  right: var(--space-2);
+}
+
+.gallery__counter {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  margin: 0;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--radius-pill);
+  background: rgb(21 26 33 / 70%);
+  color: var(--color-grey-0);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.gallery__thumbs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery__thumb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-grey-100);
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.gallery__thumb img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.gallery__thumb:hover,
+.gallery__thumb[aria-current='true'] {
+  opacity: 1;
+}
+
+.gallery__thumb[aria-current='true'] {
+  border-color: var(--color-brand);
+}
+
+/* Desktop: cap the photo's height so the page does not open on a full-height image. */
+@media (min-width: 960px) {
+  .gallery__stage {
+    background: var(--color-grey-900);
+  }
+
+  .gallery__image {
+    max-height: min(32rem, 60vh);
+    object-fit: contain;
+  }
+}
